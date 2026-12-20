@@ -17,7 +17,13 @@ you what the print will look like.
 - Fast previews: masters are downscaled once per preview size (Fast 800 px,
   Balanced 1200 px or fit screen), with a half-size draft while you drag a
   slider. The 100% view and the PNG export always use full resolution.
-- Download the full-size render as a PNG.
+- Built-in test charts: a 3-ink and a 2-ink colour mixer (10 × 10 tint grid),
+  a 5 × 5 two-ink mix sheet in 25% steps with a picker for the classic ink
+  pairs (also on the other two-ink charts), tint steps and overlapping gradients, generated in the browser at 300 dpi.
+- Download the full-size render as a PNG, any master as an 8-bit greyscale PNG
+  (⤓ on its row), or everything as one zip: `1-blue.png`, `2-fluorescent-pink.png`…
+  (print order + ink) and `preview.png`, all tagged with the print dpi. Use the
+  masters to print a chart on a real riso and compare it with the preview.
 
 ## Run it
 
