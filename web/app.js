@@ -3,15 +3,15 @@
 const DEFAULT_INKS = ["Fluorescent Pink", "Blue", "Yellow", "Black", "Green", "Orange"];
 const PAPERS = [
   ["White", "#FAFAF7"],
-  ["Natural", "#F6F3EC"],
+  ["Natural", "#EEEBDF"],
   ["Cream", "#F3EBD6"],
   ["Recycled", "#E9E5DA"],
   ["Kraft", "#C9A77C"],
   ["Black", "#26262A"],
 ];
-const OPTION_KEYS = ["screen", "dpi", "lpi", "grain_size", "dot_gain", "ink_spread", "unevenness",
+const OPTION_KEYS = ["screen", "dpi", "lpi", "grain_size", "dot_gain", "scatter", "ink_spread", "mottle", "clumping", "unevenness",
   "banding", "speckle", "paper_texture", "misregistration", "seed"];
-const STORAGE_KEY = "risosim.options.v2"; // v2: defaults recalibrated on a real print
+const STORAGE_KEY = "risosim.options.v3"; // bumped whenever defaults are recalibrated
 const PREVIEW_KEY = "risosim.preview.v1";
 
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -36,7 +36,7 @@ function defaults() {
     const el = document.getElementById(k);
     d[k] = el.tagName === "SELECT" ? (el.querySelector("option[selected]") || el.options[0]).value : el.defaultValue;
   }
-  d.paper = "#F6F3EC";
+  d.paper = "#EEEBDF";
   return d;
 }
 
