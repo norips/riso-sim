@@ -35,6 +35,13 @@
   const G = { x: 260, y: 170, cell: 110, w: 1600, h: 1400 };
   const gx = i => G.x + i * G.cell, gy = j => G.y + j * G.cell, gEnd = n => n * G.cell;
 
+  // Classic riso two-colour pairs; offered by every two-ink chart.
+  const PAIRS = [
+    ["Aqua", "Yellow"], ["Blue", "Yellow"], ["Aqua", "Fluorescent Pink"], ["Blue", "Fluorescent Pink"],
+    ["Aqua", "Bright Red"], ["Blue", "Bright Red"], ["Fluorescent Pink", "Yellow"], ["Bright Red", "Yellow"],
+    ["Medium Blue", "Fluorescent Pink"], ["Medium Blue", "Yellow"],
+  ];
+
   const PRESETS = [
     {
       id: "mix3",
@@ -70,6 +77,7 @@
       name: "Colour mixer: 2 inks",
       description: "10 × 10 grid: ink 1 steps across the columns, ink 2 down the rows.",
       inks: ["Medium Blue", "Fluorescent Pink"],
+      pairs: PAIRS,
       masters: () => [
         ["Columns 100→10%", sheet(G.w, G.h, ctx => {
           STEPS.forEach((p, i) => {
@@ -92,11 +100,7 @@
       name: "Mix sheet 5 × 5: 2 inks",
       description: "Two-ink mixing sheet in 25% steps: ink 1 builds down the rows, ink 2 across the columns, from 0% to 100%, so every cell is one overprint.",
       inks: ["Aqua", "Yellow"],
-      // The pairs on a classic riso two-colour mix sheet; picking one sets the inks.
-      pairs: [
-        ["Aqua", "Yellow"], ["Blue", "Yellow"], ["Aqua", "Fluorescent Pink"], ["Blue", "Fluorescent Pink"],
-        ["Aqua", "Bright Red"], ["Blue", "Bright Red"], ["Fluorescent Pink", "Yellow"], ["Bright Red", "Yellow"],
-      ],
+      pairs: PAIRS,
       masters: () => {
         const S = [0, 25, 50, 75, 100], x0 = 230, y0 = 170, cell = 220, gap = 14, pitch = cell + gap;
         const w = x0 + 5 * pitch + 60, h = y0 + 5 * pitch + 60;
@@ -146,6 +150,7 @@
       name: "Overlapping gradients",
       description: "Two inks in opposite smooth gradients over the same area, to see every blend between them.",
       inks: ["Yellow", "Fluorescent Pink"],
+      pairs: PAIRS,
       masters: () => {
         const grad = (fromBlack) => sheet(1600, 900, ctx => {
           const g = ctx.createLinearGradient(100, 0, 1500, 0);

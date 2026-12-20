@@ -191,21 +191,23 @@ function setupPresets() {
     $("#pair-row").hidden = !p?.pairs;
     if (p?.pairs && pair.dataset.preset !== p.id) {
       pair.innerHTML = "";
-      p.pairs.forEach((inks, i) => pair.add(new Option(inks.join(" + "), i)));
+      // the chart's own suggested inks come first, then the classic pairs
+      const list = [p.inks, ...p.pairs.filter(x => x.join() !== p.inks.join())];
+      list.forEach(inks => pair.add(new Option(inks.join(" + "), inks.join("|"))));
       pair.dataset.preset = p.id;
     }
     $("#preset-desc").textContent = p ? `${p.description}${p.pairs ? "" : ` Inks: ${p.inks.join(", ")}.`}` : "";
   };
   sel.addEventListener("change", describe);
   describe();
-  $("#preset-load").addEventListener("click", () => loadPreset(sel.value, $("#pair-row").hidden ? null : Number(pair.value)));
+  $("#preset-load").addEventListener("click", () => loadPreset(sel.value, $("#pair-row").hidden ? null : pair.value.split("|")));
 }
 
 /** Replace the current masters with a built-in test chart. */
-function loadPreset(id, pairIndex = null) {
+function loadPreset(id, inkPair = null) {
   const p = RisoPresets.find(x => x.id === id);
   if (!p) return;
-  const inks = (pairIndex !== null && p.pairs?.[pairIndex]) || p.inks;
+  const inks = inkPair || p.inks;
   for (const l of state.layers) worker.postMessage({ type: "remove", id: l.master_id });
   state.layers = [];
   $("#dpi").value = 300; // charts are drawn at 300 dpi

@@ -101,3 +101,4 @@ label.inline select { padding: 4px; border: 1px solid var(--line); border-radius
 .presets .row { margin: 0 0 4px; }
 .presets p.hint { font-size: 12px; margin: 4px 0 8px; color: var(--muted); }
 #download-masters { width: 100%; margin-top: 10px; }
+[hidden] { display: none !important; }
