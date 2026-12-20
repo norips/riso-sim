@@ -57,7 +57,10 @@ same order.
 ## Simulate
 
 **Preview** reads every ink as a master and renders it with RisoSim at panel
-size, using the paper colour, screen and misregistration you set. **New pull**
+size (720 px on the longest side), using the paper colour, screen and
+misregistration you set. For speed, Photoshop downscales the masters while
+reading them, so a preview never touches full-size pixels; grain, screens and
+misregistration keep their real size relative to the page. **New pull**
 renders again with new random misregistration and grain. **Open full size as
 document** renders at the document's size into a new Photoshop document.
 

@@ -50,3 +50,46 @@ test("engine.js loaded from source renders the panel's masters", () => {
 test("loadEngineSource rejects other scripts", () => {
   assert.throws(() => s.loadEngineSource("module.exports = {}"));
 });
+
+test("previewSize fits the longest side and skips small documents", () => {
+  assert.deepEqual(s.previewSize(3000, 2000, 600), { width: 600, height: 400 });
+  assert.equal(s.previewSize(500, 400, 600), null);
+});
+
+test("downscaled masters + full canvas give the same preview as full-size masters", () => {
+  const engine = s.loadEngineSource(engineSrc);
+  const W = 1200, H = 800, maxSide = 300;
+  // Full-size master: a black disc.
+  const full = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    full[y * W + x] = Math.hypot(x - W / 2, y - H / 2) < 250 ? 0 : 255;
+  }
+  const size = s.previewSize(W, H, maxSide);
+  const small = new Uint8Array(size.width * size.height);
+  const k = W / size.width;
+  for (let y = 0; y < size.height; y++) for (let x = 0; x < size.width; x++) {
+    small[y * size.width + x] = full[Math.floor((y + 0.5) * k) * W + Math.floor((x + 0.5) * k)];
+  }
+  const settings = { paper: "#FFFFFF", screen: "grain", misregistration: 4, seed: 2 };
+  const scale = s.previewScale(W, H, maxSide);
+  const canvas = { width: W, height: H };
+  const ink = { name: "Blue", hex: "#0078BF" };
+
+  let t = Date.now();
+  const a = engine.render(s.buildLayers([{ ink, gray: full, width: W, height: H }], library), s.renderOptions(settings, 300, scale, canvas));
+  const tFull = Date.now() - t;
+  t = Date.now();
+  const b = engine.render(
+    s.buildLayers([{ ink, gray: small, width: size.width, height: size.height }], library),
+    s.renderOptions(settings, 300, scale, canvas)
+  );
+  const tSmall = Date.now() - t;
+
+  assert.equal(b.width, size.width);
+  assert.equal(b.height, size.height);
+  assert.equal(a.width, b.width);
+  let diff = 0;
+  for (let i = 0; i < a.data.length; i += 4) diff += Math.abs(a.data[i] - b.data[i]);
+  assert.ok(diff / (a.data.length / 4) < 12, "mean red difference " + diff / (a.data.length / 4));
+  console.log(`preview from full-size masters ${tFull} ms, from downscaled masters ${tSmall} ms`);
+});

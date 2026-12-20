@@ -13,7 +13,6 @@ const PREVIEW_SIDE = 720;
 const $ = (id) => document.getElementById(id);
 
 let inks = [];
-let lastFullRender = null; // {render, dpi}
 
 function status(text, isError) {
   const el = $("status");
@@ -105,25 +104,32 @@ function settings() {
   };
 }
 
-async function readMasters() {
-  return doc.modal("Read riso masters", (ctx) => doc.renderMasters(ctx));
+async function readMasters(maxSide) {
+  return doc.modal("Read riso masters", (ctx) => doc.renderMasters(ctx, maxSide));
 }
 
 async function simulate(full) {
-  const masters = await readMasters();
+  // Preview: Photoshop downscales the masters while reading them, so neither
+  // reading nor rendering touches full-size pixels.
+  const masters = await readMasters(full ? 0 : PREVIEW_SIDE);
   const { engine, source } = await site.loadEngine();
   const layers = sim.buildLayers(masters, inks);
-  const { width, height, dpi } = masters[0];
-  const scale = full ? 1 : sim.previewScale(width, height, PREVIEW_SIDE);
-  const render = engine.render(layers, sim.renderOptions(settings(), dpi, scale));
+  const { fullWidth, fullHeight, dpi } = masters[0];
+  const scale = full ? 1 : sim.previewScale(fullWidth, fullHeight, PREVIEW_SIDE);
+  const canvas = { width: fullWidth, height: fullHeight };
+  const started = Date.now();
+  const render = engine.render(layers, sim.renderOptions(settings(), dpi, scale, canvas));
+  const ms = Date.now() - started;
   if (full) {
-    lastFullRender = { render, dpi };
     await doc.modal("Open RisoSim render", () => doc.openRenderAsDocument(render, "RisoSim render", dpi));
     status("Opened the full-size render as a new document.");
   } else {
     $("preview").src = pngDataUrl(render.data, render.width, render.height);
     $("preview").style.display = "block";
-    status("Preview rendered with the " + (source === "site" ? "RisoSim site" : "bundled") + " engine.");
+    status(
+      "Preview " + render.width + "×" + render.height + " in " + ms + " ms (" +
+        (source === "site" ? "RisoSim site" : "bundled") + " engine)."
+    );
   }
 }
 

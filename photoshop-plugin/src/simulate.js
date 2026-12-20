@@ -27,8 +27,22 @@ function previewScale(width, height, maxSide) {
   return Math.min(1, maxSide / Math.max(width, height));
 }
 
-function renderOptions(settings, dpi, scale) {
+// Size to read the masters at so a preview never touches full-size pixels.
+// Returns null when the document already fits.
+function previewSize(width, height, maxSide) {
+  const scale = previewScale(width, height, maxSide);
+  if (scale >= 1) return null;
   return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  };
+}
+
+// canvas: the full document size, so misregistration, grain and screens keep
+// their real-world size when the masters were read downscaled.
+function renderOptions(settings, dpi, scale, canvas) {
+  return {
+    canvas: canvas || null,
     paper: naming.normalizeHex(settings.paper || "#F6F3EC"),
     screen: settings.screen || "grain",
     misregistration: Number(settings.misregistration) || 0,
@@ -55,4 +69,4 @@ function loadEngineSource(source) {
   return api;
 }
 
-module.exports = { libraryInk, buildLayers, previewScale, renderOptions, siteBase, loadEngineSource };
+module.exports = { libraryInk, buildLayers, previewScale, previewSize, renderOptions, siteBase, loadEngineSource };

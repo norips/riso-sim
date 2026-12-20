@@ -6,6 +6,7 @@
 const { app, core, action, constants, imaging } = require("photoshop");
 const naming = require("./naming.js");
 const { toGrayMaster } = require("./pixels.js");
+const { previewSize } = require("./simulate.js");
 
 function activeDocument() {
   const doc = app.activeDocument;
@@ -197,13 +198,16 @@ function setInkColoursVisible(visible) {
 
 // Reads one ink as a greyscale master (black = full ink). Temporarily hides
 // everything else; the caller restores visibility via `snapshotVisibility`.
-async function readMaster(doc, groupId) {
+// targetSize: optional {width, height}; Photoshop downscales while reading.
+async function readMaster(doc, groupId, targetSize) {
   const group = findTopLevel(doc, groupId);
   for (const l of doc.layers) l.visible = l.id === groupId;
   const fill = helper(group, "ink");
   if (fill) fill.visible = false;
 
-  const result = await imaging.getPixels({ documentID: doc.id, componentSize: 8 });
+  const opts = { documentID: doc.id, componentSize: 8 };
+  if (targetSize) opts.targetSize = targetSize;
+  const result = await imaging.getPixels(opts);
   const img = result.imageData;
   try {
     const data = await img.getData({ chunky: true });
@@ -234,19 +238,23 @@ function snapshotVisibility(doc) {
   };
 }
 
-// Reads every ink, in print order, as {ink, gray, width, height, dpi}.
-async function renderMasters(ctx) {
+// Reads every ink, in print order, as {ink, gray, width, height, dpi,
+// fullWidth, fullHeight}. With maxSide, masters are read downscaled to fit.
+async function renderMasters(ctx, maxSide) {
   const doc = activeDocument();
   const inks = listInks(doc);
   if (!inks.length) throw new Error("No inks in this document yet. Add one first.");
   const hc = ctx && ctx.hostControl;
   const suspension = hc ? await hc.suspendHistory({ documentID: doc.id, name: "Read riso masters" }) : null;
   const restore = snapshotVisibility(doc);
+  const fullWidth = Math.round(Number(doc.width));
+  const fullHeight = Math.round(Number(doc.height));
+  const targetSize = maxSide ? previewSize(fullWidth, fullHeight, maxSide) : null;
   const out = [];
   try {
     for (const ink of inks) {
-      const m = await readMaster(doc, ink.id);
-      out.push({ ink, gray: m.gray, width: m.width, height: m.height, dpi: doc.resolution });
+      const m = await readMaster(doc, ink.id, targetSize);
+      out.push({ ink, gray: m.gray, width: m.width, height: m.height, dpi: doc.resolution, fullWidth, fullHeight });
     }
   } finally {
     restore();
