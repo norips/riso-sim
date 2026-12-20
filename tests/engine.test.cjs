@@ -89,3 +89,24 @@ test("transparent pixels become paper in masters", () => {
 test("ink catalogue has unique names", () => {
   assert.equal(new Set(INKS.map(i => i.name)).size, INKS.length);
 });
+
+test("resizeMaster area-averages without changing the mean tone", () => {
+  const m = { width: 101, height: 77, data: Uint8Array.from({ length: 101 * 77 }, (_, i) => (i * 37) % 256) };
+  const s = E.resizeMaster(m, 30, 20);
+  assert.equal(s.width, 30);
+  assert.equal(s.height, 20);
+  const mean = a => a.reduce((t, v) => t + v, 0) / a.length;
+  assert.ok(Math.abs(mean(s.data) - mean(m.data)) < 2);
+  assert.equal(E.resizeMaster(m, 200, 200), m); // never enlarges
+});
+
+test("a pre-shrunk master renders like the full-size one", () => {
+  const W = 400, H = 300;
+  const m = { width: W, height: H, data: Uint8Array.from({ length: W * H }, (_, i) => (i % W) * 255 / W) };
+  const o = { ...CLEAN, paper: "#FFFFFF", scale: 0.25, canvas: { width: W, height: H } };
+  const a = E.render([{ master: m, ink: ink("Blue") }], o);
+  const b = E.render([{ master: E.resizeMaster(m, 100, 75), ink: ink("Blue") }], o);
+  let diff = 0;
+  for (let i = 0; i < a.data.length; i++) diff = Math.max(diff, Math.abs(a.data[i] - b.data[i]));
+  assert.ok(diff <= 2, `max diff ${diff}`);
+});

@@ -240,20 +240,60 @@
    * Resample a master onto the canvas with misregistration (shift + rotation
    * about the centre). Returns ink coverage 0..1 as Float32Array.
    */
-  function transformMaster(master, w, h, dx, dy, rotDeg, invert) {
-    let src = master.data, sw = master.width, sh = master.height;
-    const sx = sw / w, sy = sh / h;
-    // pre-blur when shrinking so the bilinear sampling doesn't alias
-    const shrink = Math.max(sx, sy);
-    let blurred = null;
-    if (shrink > 1.5) {
-      const f = new Float32Array(sw * sh);
-      for (let i = 0; i < f.length; i++) f[i] = src[i];
-      blurred = gaussianBlur(f, sw, sh, 0.45 * shrink);
+  function areaWeights(from, to) {
+    // For each output index: the input pixels it covers and their weights.
+    const scale = from / to;
+    const starts = new Int32Array(to), counts = new Int32Array(to), weights = [];
+    for (let i = 0; i < to; i++) {
+      const a = i * scale, b = (i + 1) * scale;
+      const s = Math.floor(a), e = Math.min(from, Math.ceil(b));
+      starts[i] = s;
+      counts[i] = e - s;
+      for (let j = s; j < e; j++) weights.push((Math.min(b, j + 1) - Math.max(a, j)) / scale);
     }
-    const get = blurred
-      ? (x, y) => blurred[y * sw + x]
-      : (x, y) => src[y * sw + x];
+    return { starts, counts, weights: Float32Array.from(weights) };
+  }
+
+  /** Shrink a master with area averaging (no aliasing). Enlarging is left to bilinear sampling. */
+  function resizeMaster(master, w, h) {
+    const sw = master.width, sh = master.height, src = master.data;
+    if (w >= sw && h >= sh) return master;
+    w = Math.min(w, sw);
+    h = Math.min(h, sh);
+    const wx = areaWeights(sw, w), wy = areaWeights(sh, h);
+    const mid = new Float32Array(sh * w);
+    for (let y = 0; y < sh; y++) {
+      const row = y * sw;
+      for (let x = 0, k = 0; x < w; x++) {
+        let acc = 0;
+        const s = wx.starts[x];
+        for (let j = 0; j < wx.counts[x]; j++, k++) acc += src[row + s + j] * wx.weights[k];
+        mid[y * w + x] = acc;
+      }
+    }
+    const out = new Uint8Array(w * h);
+    for (let y = 0, k0 = 0; y < h; y++) {
+      const s = wy.starts[y], n = wy.counts[y];
+      for (let x = 0; x < w; x++) {
+        let acc = 0;
+        for (let j = 0; j < n; j++) acc += mid[(s + j) * w + x] * wy.weights[k0 + j];
+        out[y * w + x] = Math.round(acc);
+      }
+      k0 += n;
+    }
+    return { width: w, height: h, data: out };
+  }
+
+  /**
+   * Resample a master onto the canvas with misregistration (shift + rotation
+   * about the centre). Returns ink coverage 0..1 as Float32Array.
+   */
+  function transformMaster(master, w, h, dx, dy, rotDeg, invert) {
+    // shrink first so the bilinear sampling below doesn't alias
+    if (master.width > w * 1.5 || master.height > h * 1.5) master = resizeMaster(master, w, h);
+    const src = master.data, sw = master.width, sh = master.height;
+    const sx = sw / w, sy = sh / h;
+    const get = (x, y) => src[y * sw + x];
 
     const t = rotDeg * Math.PI / 180;
     const c = Math.cos(t), s = Math.sin(t);
@@ -453,7 +493,7 @@
     return { width, height, data: out };
   }
 
-  const api = { render, rgbaToMaster, hexToRgb, DEFAULT_OPTIONS, DEFAULT_ANGLES };
+  const api = { render, rgbaToMaster, resizeMaster, hexToRgb, DEFAULT_OPTIONS, DEFAULT_ANGLES };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.RisoEngine = api;
 })(typeof self !== "undefined" ? self : this);
