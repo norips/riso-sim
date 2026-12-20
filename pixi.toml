@@ -1,29 +1,13 @@
 [workspace]
 name = "riso-sim"
-version = "0.1.0"
-description = "Risograph print simulator: stack greyscale masters, pick inks and print order, get a realistic preview."
+version = "0.2.0"
+description = "Risograph print simulator: stack greyscale masters, pick inks and print order, get a realistic preview. Runs entirely in the browser."
 channels = ["conda-forge"]
 platforms = ["linux-64", "win-64"]
 
 [dependencies]
-python = "3.12.*"
-numpy = ">=2.0"
-pillow = ">=10"
-fastapi = ">=0.110"
-uvicorn = ">=0.29"
-python-multipart = ">=0.0.9"
+nodejs = ">=20"
 
 [tasks]
-start = { cmd = "python -m risosim", cwd = "src", description = "Run the web server (default http://127.0.0.1:8000)" }
-dev = { cmd = "python -m risosim --reload", cwd = "src", description = "Run the web server with auto-reload" }
-
-[feature.test.dependencies]
-pytest = ">=8"
-httpx = ">=0.27"
-
-[feature.test.tasks]
-test = { cmd = "pytest -q", description = "Run the test suite" }
-
-[environments]
-default = { features = ["test"], solve-group = "default" }
-prod = { features = [], solve-group = "default" }
+start = { cmd = "node scripts/serve.cjs", description = "Serve the static site locally (default http://127.0.0.1:8000); add --host/--port/--open" }
+test = { cmd = "node --test tests/engine.test.cjs", description = "Run the renderer tests" }

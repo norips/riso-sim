@@ -83,9 +83,9 @@ summary { font-size: 12px; color: var(--muted); cursor: pointer; }
 #status.err { color: #c0262d; }
 
 #stage { flex: 1; min-height: 0; overflow: auto; display: flex; align-items: center; justify-content: center; padding: 24px; }
-#stage.fit img { max-width: 100%; max-height: 100%; object-fit: contain; }
+#stage.fit canvas { max-width: 100%; max-height: 100%; object-fit: contain; }
 #stage.actual { align-items: flex-start; justify-content: flex-start; }
-#stage.actual img { flex: none; }
+#stage.actual canvas { flex: none; }
 #preview { box-shadow: 0 2px 4px rgba(0,0,0,.08), 0 12px 30px rgba(0,0,0,.12); image-rendering: auto; }
 #stage.loading #preview { opacity: 0.85; }
 #empty { color: var(--muted); font-size: 14px; }
