@@ -290,17 +290,63 @@ const SEP_STYLES = [
   { id: "mono", name: "Monochrome black", inks: ["Black"] },
   { id: "custom", name: "Custom: pick each ink", inks: [] },
 ];
+// Looks: how the image is turned into masters, with the inks, channel count
+// and press settings that suit them. `look` goes to RisoSeparate.separateLook.
+const SEP_LOOKS = [
+  { id: "photo", name: "Photo (natural)", inkSet: "auto", count: 3, look: {},
+    press: {}, about: "Faithful separation of the photo." },
+  { id: "pop", name: "Pop art", inkSet: "classic", count: 3,
+    look: { colors: 5, smooth: 0.004, saturation: 1.4, contrast: 0.35 },
+    press: { screen: "dots", lpi: 28 }, about: "Five flat colour areas, punchy colours and bold halftone dots (28 lpi)." },
+  { id: "poster", name: "Screen print poster", inkSet: "auto", count: 3,
+    look: { colors: 6, smooth: 0.003, contrast: 0.2, levels: 4 },
+    press: {}, about: "Flat shapes, each ink snapped to 4 flat tones: hard edges, no gradients." },
+  { id: "duotone", name: "Graphic duotone", inkSet: "duo", count: 2,
+    look: { contrast: 0.5, ramp: [0.35, 1] },
+    press: {}, about: "High contrast, two inks following the image's light and dark: the bright ink fills the light tones, the dark ink the shadows." },
+  { id: "vintage", name: "Vintage grain", inkSet: "auto", count: 3,
+    look: { saturation: 0.75, contrast: -0.25 },
+    press: { grain_size: 0.8, misregistration: 3, unevenness: 0.08, paper: "#F3EBD6" },
+    about: "Muted inks, softer contrast, coarse grain, a little misregistration, on cream paper." },
+  { id: "lineart", name: "Line art + flat colour", inkSet: "classic", count: 3,
+    look: { colors: 5, smooth: 0.004, saturation: 1.2, outline: true, lineWidth: 0.004 },
+    press: {}, about: "Flat colour fills with a black outline around every shape; the last ink prints the outline." },
+];
+// press settings a look may change; the rest of a look's press stays at the defaults
+const LOOK_PRESS_KEYS = ["screen", "lpi", "grain_size", "misregistration", "unevenness", "paper"];
 const sep = { image: null, name: "", dpi: null, inks: [], worker: null, seq: 0 };
 
+function currentLook() { return SEP_LOOKS.find(x => x.id === $("#sep-look").value) || SEP_LOOKS[0]; }
+
 function setupSeparation() {
-  const style = $("#sep-style"), count = $("#sep-count");
+  const lookSel = $("#sep-look"), style = $("#sep-style"), count = $("#sep-count");
+  for (const lk of SEP_LOOKS) lookSel.add(new Option(lk.name, lk.id));
   for (const st of SEP_STYLES) style.add(new Option(st.name, st.id));
   const applyStyle = () => {
     const st = SEP_STYLES.find(x => x.id === style.value), n = Number(count.value);
-    if (st.id !== "custom") sep.inks = Array.from({ length: n }, (_, i) => st.inks[i] || "");
-    else sep.inks = Array.from({ length: n }, (_, i) => sep.inks[i] || "");
+    const outline = !!currentLook().look.outline;
+    const fills = outline ? n - 1 : n;
+    if (st.id !== "custom") sep.inks = Array.from({ length: fills }, (_, i) => st.inks[i] || "");
+    else sep.inks = Array.from({ length: fills }, (_, i) => sep.inks[i] || "");
+    if (outline) sep.inks.push("Black");
     renderSepInks();
   };
+  const applyLook = () => {
+    const lk = currentLook();
+    count.value = lk.count;
+    style.value = lk.inkSet;
+    // the look's press settings, everything else it could change back to the defaults
+    const d = defaults();
+    for (const k of LOOK_PRESS_KEYS) {
+      const v = k in lk.press ? lk.press[k] : d[k];
+      const el = $(`#${k}`);
+      if (el) el.value = typeof v === "string" ? v.toLowerCase() : v;
+    }
+    readOptions();
+    applyStyle();
+    if (state.layers.length) scheduleRender();
+  };
+  lookSel.addEventListener("change", applyLook);
   style.addEventListener("change", applyStyle);
   count.addEventListener("change", applyStyle);
   applyStyle();
@@ -361,7 +407,7 @@ function renderSepInks() {
     box.append(row);
   });
   const auto = sep.inks.filter(x => !x).length;
-  $("#sep-desc").textContent = (auto
+  $("#sep-desc").textContent = currentLook().about + " " + (auto
     ? `${auto === sep.inks.length ? "All inks" : `${auto} ink${auto > 1 ? "s" : ""}`} will be chosen from the catalogue to match the image. `
     : "") + "Inks print lightest first; you can change inks and order afterwards.";
 }
@@ -375,9 +421,12 @@ function runSeparation() {
   }
   const seq = ++sep.seq;
   const byName = n => state.inks.find(i => i.name === n);
-  const fixed = sep.inks.filter(Boolean).map(byName);
-  const candidates = state.inks.filter(i => i.name !== "White");
-  setStatus(fixed.length < sep.inks.length ? "Choosing inks…" : "Separating…");
+  const lk = currentLook();
+  const outlineInk = lk.look.outline ? byName(sep.inks[sep.inks.length - 1] || "Black") : null;
+  const fills = lk.look.outline ? sep.inks.slice(0, -1) : sep.inks;
+  const fixed = fills.filter(Boolean).map(byName);
+  const candidates = state.inks.filter(i => i.name !== "White" && i.name !== outlineInk?.name);
+  setStatus(fixed.length < fills.length ? "Choosing inks…" : "Separating…");
   sep.worker.onmessage = e => {
     const msg = e.data;
     if (msg.seq !== seq) return;
@@ -398,7 +447,8 @@ function runSeparation() {
   };
   // the image is copied, not transferred, so it can be separated again with other inks
   sep.worker.postMessage({
-    type: "separate", seq, image: sep.image, inks: fixed, candidates, count: sep.inks.length,
+    type: "separate", seq, image: sep.image, inks: fixed, candidates, count: fills.length,
+    look: { ...lk.look, outline: outlineInk },
     options: { paper: state.options.paper, dot_gain: state.options.dot_gain, scatter: state.options.scatter },
   });
 }

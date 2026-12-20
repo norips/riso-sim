@@ -20,10 +20,14 @@ you what the print will look like.
 - Built-in test charts: a 3-ink and a 2-ink colour mixer (10 × 10 tint grid),
   a 5 × 5 two-ink mix sheet in 25% steps with a picker for the classic ink
   pairs (also on the other two-ink charts), tint steps and overlapping gradients, generated in the browser at 300 dpi.
-- Colour image → masters: upload a colour picture, choose 1 to 6 inks and a
-  colour style (Auto picks the inks that reproduce the image best; Classic,
-  Fluo pop, Vintage, Duotone, Black + red, Sunset, Ocean, Forest, Monochrome,
-  or pick each ink), and RisoSim separates it into greyscale masters. It uses
+- Colour image → masters: upload a colour picture, choose a look (Photo,
+  Pop art, Screen print poster, Graphic duotone, Vintage grain, Line art +
+  flat colour), 1 to 6 inks and an ink set (Auto picks the inks that
+  reproduce the image best; Classic, Fluo pop, Vintage, Duotone, Black + red,
+  Sunset, Ocean, Forest, Monochrome, or pick each ink), and RisoSim separates
+  it into greyscale masters. Looks posterise into flat shapes, snap tones,
+  draw outlines or follow the image's tones, and set the press (halftone
+  dots, grain, misregistration, paper). It uses
   the preview's own ink model (tone curve, paper scatter, ink opacity, print
   order), so the preview is the closest print of the image those inks allow.
   Inks print lightest first. Code: `web/separate.js`.

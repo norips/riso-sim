@@ -264,7 +264,202 @@
     return printOrder(chosen);
   }
 
-  const api = { separate, pickInks, printOrder, inkSteps };
+  // ------------------------------------------------------------- looks
+
+  /** Separable box blur of an RGB(A) image, radius r px, 2 passes (close to a Gaussian). */
+  function blurRGB(img, r) {
+    const { width: w, height: h } = img;
+    let src = new Float32Array(w * h * 3);
+    for (let i = 0, j = 0; i < w * h; i++, j += 4) {
+      const a = img.data[j + 3] / 255;
+      src[i * 3] = img.data[j] * a + 255 * (1 - a);
+      src[i * 3 + 1] = img.data[j + 1] * a + 255 * (1 - a);
+      src[i * 3 + 2] = img.data[j + 2] * a + 255 * (1 - a);
+    }
+    if (r < 1) return src;
+    const tmp = new Float32Array(src.length);
+    const pass = (from, to, len, count, stride, step) => {
+      for (let c = 0; c < count; c++) {
+        const base = c * stride;
+        for (let ch = 0; ch < 3; ch++) {
+          let acc = 0;
+          for (let k = -r; k <= r; k++) acc += from[(base + Math.min(len - 1, Math.max(0, k)) * step) * 3 + ch];
+          for (let x = 0; x < len; x++) {
+            to[(base + x * step) * 3 + ch] = acc / (2 * r + 1);
+            const add = Math.min(len - 1, x + r + 1), rem = Math.max(0, x - r);
+            acc += from[(base + add * step) * 3 + ch] - from[(base + rem * step) * 3 + ch];
+          }
+        }
+      }
+    };
+    for (let it = 0; it < 2; it++) {
+      pass(src, tmp, w, h, w, 1);   // rows
+      pass(tmp, src, h, w, 1, w);   // columns
+    }
+    return src;
+  }
+
+  /** k-means on a sample of pixels (RGB); returns the centres. */
+  function kmeans(rgb, n, k) {
+    const stride = Math.max(1, Math.floor(n / 20000));
+    const pts = [];
+    for (let i = 0; i < n; i += stride) pts.push([rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]]);
+    // k-means++ style start: spread the first centres out
+    const centres = [pts[0].slice()];
+    while (centres.length < k) {
+      let far = pts[0], fd = -1;
+      for (const p of pts) {
+        let d = Infinity;
+        for (const c of centres) d = Math.min(d, (p[0] - c[0]) ** 2 + (p[1] - c[1]) ** 2 + (p[2] - c[2]) ** 2);
+        if (d > fd) { fd = d; far = p; }
+      }
+      centres.push(far.slice());
+    }
+    for (let it = 0; it < 12; it++) {
+      const sum = centres.map(() => [0, 0, 0, 0]);
+      for (const p of pts) {
+        let best = 0, bd = Infinity;
+        centres.forEach((c, ci) => { const d = (p[0] - c[0]) ** 2 + (p[1] - c[1]) ** 2 + (p[2] - c[2]) ** 2; if (d < bd) { bd = d; best = ci; } });
+        const s = sum[best]; s[0] += p[0]; s[1] += p[1]; s[2] += p[2]; s[3]++;
+      }
+      sum.forEach((s, ci) => { if (s[3]) centres[ci] = [s[0] / s[3], s[1] / s[3], s[2] / s[3]]; });
+    }
+    return centres;
+  }
+
+  /**
+   * Prepare an image for a look before separating it:
+   * look.contrast (-1..1 S-curve), look.saturation (multiplier),
+   * look.colors (posterise into that many flat colours, after a blur of
+   * look.smooth × the long side). Returns {image, labels} (labels: flat colour
+   * index per pixel, or null).
+   */
+  function stylize(image, look) {
+    const { width: w, height: h } = image, n = w * h;
+    const r = look.colors ? Math.round((look.smooth || 0) * Math.max(w, h)) : 0;
+    const rgb = blurRGB(image, r);
+    const sat = look.saturation == null ? 1 : look.saturation, con = look.contrast || 0;
+    for (let i = 0; i < n; i++) {
+      let R = rgb[i * 3] / 255, G = rgb[i * 3 + 1] / 255, B = rgb[i * 3 + 2] / 255;
+      const l = 0.299 * R + 0.587 * G + 0.114 * B;
+      R = l + (R - l) * sat; G = l + (G - l) * sat; B = l + (B - l) * sat;
+      const curve = v => { v = Math.min(1, Math.max(0, v)); return v + con * (v * v * (3 - 2 * v) - v); };
+      rgb[i * 3] = curve(R) * 255; rgb[i * 3 + 1] = curve(G) * 255; rgb[i * 3 + 2] = curve(B) * 255;
+    }
+    let labels = null;
+    if (look.colors) {
+      const centres = kmeans(rgb, n, look.colors);
+      labels = new Uint8Array(n);
+      for (let i = 0; i < n; i++) {
+        let best = 0, bd = Infinity;
+        for (let c = 0; c < centres.length; c++) {
+          const d = (rgb[i * 3] - centres[c][0]) ** 2 + (rgb[i * 3 + 1] - centres[c][1]) ** 2 + (rgb[i * 3 + 2] - centres[c][2]) ** 2;
+          if (d < bd) { bd = d; best = c; }
+        }
+        labels[i] = best;
+        rgb[i * 3] = centres[best][0]; rgb[i * 3 + 1] = centres[best][1]; rgb[i * 3 + 2] = centres[best][2];
+      }
+    }
+    const data = new Uint8ClampedArray(n * 4);
+    for (let i = 0; i < n; i++) {
+      data[i * 4] = rgb[i * 3]; data[i * 4 + 1] = rgb[i * 3 + 1]; data[i * 4 + 2] = rgb[i * 3 + 2]; data[i * 4 + 3] = 255;
+    }
+    return { image: { width: w, height: h, data }, labels };
+  }
+
+  /** Snap a master to `levels` flat tones (screen-print look). */
+  function quantizeMaster(m, levels) {
+    const k = levels - 1;
+    for (let i = 0; i < m.data.length; i++) m.data[i] = Math.round(Math.round(m.data[i] / 255 * k) / k * 255);
+    return m;
+  }
+
+  /**
+   * Outline master (black = ink) along the borders between flat colours,
+   * `width` px thick; falls back to luminance edges when there are no labels.
+   */
+  function outlineMaster(image, labels, width) {
+    const { width: w, height: h } = image, n = w * h;
+    let edge = new Uint8Array(n);
+    if (labels) {
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const i = y * w + x, l = labels[i];
+        if ((x + 1 < w && labels[i + 1] !== l) || (y + 1 < h && labels[i + w] !== l)) edge[i] = 1;
+      }
+    } else {
+      const lum = new Float32Array(n);
+      for (let i = 0; i < n; i++) lum[i] = 0.299 * image.data[i * 4] + 0.587 * image.data[i * 4 + 1] + 0.114 * image.data[i * 4 + 2];
+      for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+        const i = y * w + x;
+        const gx = lum[i + 1] - lum[i - 1], gy = lum[i + w] - lum[i - w];
+        if (gx * gx + gy * gy > 40 * 40) edge[i] = 1;
+      }
+    }
+    // thicken: square dilation of radius width/2, rows then columns
+    const r = Math.max(0, Math.round(width / 2));
+    if (r) {
+      const tmp = new Uint8Array(n);
+      for (let y = 0; y < h; y++) {
+        let run = 0;
+        for (let x = 0; x < w + r; x++) {
+          if (x < w && edge[y * w + x]) run = 2 * r + 1;
+          if (run > 0) { const t = x - r; if (t >= 0 && t < w) tmp[y * w + t] = 1; run--; }
+        }
+      }
+      edge = new Uint8Array(n);
+      for (let x = 0; x < w; x++) {
+        let run = 0;
+        for (let y = 0; y < h + r; y++) {
+          if (y < h && tmp[y * w + x]) run = 2 * r + 1;
+          if (run > 0) { const t = y - r; if (t >= 0 && t < h) edge[t * w + x] = 1; run--; }
+        }
+      }
+    }
+    const data = new Uint8Array(n);
+    for (let i = 0; i < n; i++) data[i] = edge[i] ? 0 : 255;
+    return { width: w, height: h, data };
+  }
+
+  /**
+   * Graphic duotone: both masters follow the image's darkness, not its hue.
+   * The first (lighter) ink covers the light half of the tones and stays
+   * solid below; the second (darker) ink builds up through the shadows.
+   * ramp = [start, end] of the dark ink's range, 0..1 darkness.
+   */
+  function rampMasters(image, ramp) {
+    const { width: w, height: h, data } = image, n = w * h;
+    const light = new Uint8Array(n), dark = new Uint8Array(n);
+    const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    for (let i = 0; i < n; i++) {
+      const t = 1 - (0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2]) / 255;
+      light[i] = Math.round(255 * (1 - ss(0.02, 0.6, t)));
+      dark[i] = Math.round(255 * (1 - ss(ramp[0], ramp[1], t)));
+    }
+    return [{ width: w, height: h, data: light }, { width: w, height: h, data: dark }];
+  }
+
+  /**
+   * Full pipeline for a look. `fixed` are chosen inks (objects), `count` the
+   * number of colour inks wanted; with look.outline the outline ink is added
+   * last. Returns {inks, masters}.
+   */
+  function separateLook(image, look, fixed, count, candidates, options, onProgress) {
+    const prog = (stage, v) => onProgress && onProgress(stage, v);
+    const { image: img, labels } = stylize(image, look || {});
+    let inks = fixed.slice(0, count);
+    if (count > inks.length) inks = pickInks(img, candidates, count, options, inks, v => prog("pick", v));
+    else inks = printOrder(inks);
+    const masters = look && look.ramp && inks.length === 2 ? rampMasters(img, look.ramp) : separate(img, inks, options, v => prog("separate", v));
+    if (look && look.levels) masters.forEach(m => quantizeMaster(m, look.levels));
+    if (look && look.outline) {
+      const lineInk = look.outline;
+      masters.push(outlineMaster(img, labels, (look.lineWidth || 0.003) * Math.max(img.width, img.height)));
+      inks = [...inks, lineInk];
+    }
+    return { inks, masters };
+  }
+
+  const api = { separate, pickInks, printOrder, inkSteps, stylize, quantizeMaster, outlineMaster, rampMasters, separateLook };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.RisoSeparate = api;
 })(typeof self !== "undefined" ? self : this);

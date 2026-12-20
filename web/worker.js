@@ -35,13 +35,7 @@ self.onmessage = e => {
     // colour separation runs in its own worker instance, so the preview stays responsive
     try {
       const progress = (stage, value) => self.postMessage({ type: "progress", seq: msg.seq, stage, value });
-      let inks = msg.inks;
-      if (msg.count > inks.length) {
-        inks = RisoSeparate.pickInks(msg.image, msg.candidates, msg.count, msg.options, inks, v => progress("pick", v));
-      } else {
-        inks = RisoSeparate.printOrder(inks.slice(0, msg.count));
-      }
-      const masters = RisoSeparate.separate(msg.image, inks, msg.options, v => progress("separate", v));
+      const { inks, masters } = RisoSeparate.separateLook(msg.image, msg.look, msg.inks, msg.count, msg.candidates, msg.options, progress);
       self.postMessage({ type: "separated", seq: msg.seq, inks, masters }, masters.map(m => m.data.buffer));
     } catch (err) {
       self.postMessage({ type: "error", seq: msg.seq, message: String(err && err.message || err) });
