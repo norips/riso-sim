@@ -20,12 +20,12 @@
     dpi: 300,
     lpi: 65,
     grain_size: 1,
-    dot_gain: 0.12,
+    dot_gain: 0.35,
     ink_spread: 0.6,
-    unevenness: 0.12,
-    banding: 0.04,
-    speckle: 0.015,
-    paper_texture: 0.035,
+    unevenness: 0.02,
+    banding: 0.005,
+    speckle: 0.01,
+    paper_texture: 0.02,
     misregistration: 0,
     seed: 1,
     scale: 1,
@@ -160,9 +160,20 @@
     return { idx, wts };
   }
 
-  /** Zero-mean, unit-variance noise with blobs about `feature` pixels wide. */
+  /**
+   * Zero-mean noise with blobs about `feature` pixels wide, unit variance.
+   * When the blobs are smaller than a pixel, each pixel averages about
+   * 1/feature² of them, so the noise you can see shrinks to std = feature.
+   * This keeps fine textures from turning into harsh per-pixel noise in
+   * downscaled previews.
+   */
   function smoothNoise(rng, h, w, feature) {
-    feature = Math.max(feature, 1);
+    if (feature < 1) {
+      const out = new Float32Array(h * w);
+      const k = Math.max(feature, 0);
+      for (let i = 0; i < out.length; i++) out[i] = rng.normal() * k;
+      return out;
+    }
     const sh = Math.max(2, Math.floor(h / feature) + 2);
     const sw = Math.max(2, Math.floor(w / feature) + 2);
     const small = new Float32Array(sh * sw);
@@ -422,16 +433,31 @@
       );
 
       if (opt.dot_gain) {
-        const g = opt.dot_gain * 2;
-        for (let i = 0; i < n; i++) { const c = cov[i]; cov[i] = Math.min(1, Math.max(0, c + g * c * (1 - c))); }
+        // Riso shadows fill in much more than highlights: the gain peaks
+        // around 65% and is mild below 40% (calibrated on a real print).
+        const g = opt.dot_gain * 27 / 8;
+        for (let i = 0; i < n; i++) { const c = cov[i]; cov[i] = Math.min(1, Math.max(0, c + g * c * c * (1 - c))); }
       }
 
       const mode = layer.screen || opt.screen;
-      if (mode === "grain") {
-        const thr = fmThreshold(rng, h, w, opt.grain_size * px);
+      const cell = opt.dpi * scale / Math.max(opt.lpi, 1);
+      const dot = opt.grain_size * px; // stochastic dot size in output pixels
+      if (mode === "grain" && dot >= 1) {
+        const thr = fmThreshold(rng, h, w, dot);
         for (let i = 0; i < n; i++) cov[i] = cov[i] > thr[i] ? 1 : 0;
-      } else if (mode === "dots" || mode === "lines") {
-        const cell = Math.max(2, opt.dpi * scale / Math.max(opt.lpi, 1));
+      } else if (mode === "grain") {
+        // Dots smaller than a pixel: each pixel averages ~1/dot² dots, so
+        // show the mean tone plus the residual graininess instead of
+        // full-contrast per-pixel noise. The screen is blue-noise-like, so
+        // it averages out faster than white noise would (dot^1.5, not dot);
+        // this matches a real print photographed at ~50 dpi.
+        const z = fmThreshold(rng, h, w, 0.6);
+        const k = Math.pow(dot, 1.5) * 3.4641; // uniform 0..1 -> unit std
+        for (let i = 0; i < n; i++) {
+          const c = cov[i];
+          cov[i] = Math.min(1, Math.max(0, c + (z[i] - 0.5) * k * Math.sqrt(c * (1 - c))));
+        }
+      } else if ((mode === "dots" || mode === "lines") && cell >= 4) {
         const angle = layer.angle != null ? layer.angle : DEFAULT_ANGLES[idx % DEFAULT_ANGLES.length];
         const thr = amThreshold(h, w, cell, angle, mode);
         const soft = 1 / cell;
@@ -453,8 +479,13 @@
           for (let x = 0, o = y * w; x < w; x++) dens[o + x] *= k;
         }
       }
-      if (opt.speckle > 0) {
-        const holes = smoothNoise(rng, h, w, 1.2 * px);
+      const holeSize = 1.2 * px;
+      if (opt.speckle > 0 && holeSize < 1) {
+        // holes too small to see one by one: they just thin the ink a bit
+        const k = 1 - 0.75 * opt.speckle;
+        for (let i = 0; i < n; i++) dens[i] *= k;
+      } else if (opt.speckle > 0) {
+        const holes = smoothNoise(rng, h, w, holeSize);
         const cut = quantile(holes, 1 - opt.speckle);
         for (let i = 0; i < n; i++) if (holes[i] > cut) dens[i] *= 0.25;
       }
