@@ -138,6 +138,9 @@ label.inline select { padding: 4px; border: 1px solid var(--line); border-radius
   border: 1px dashed var(--line); border-radius: 8px; cursor: pointer; font-size: 13px; }
 #separate .pick img { width: 40px; height: 40px; object-fit: cover; border-radius: 4px; }
 #separate .pick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#preset-inks { display: flex; flex-direction: column; gap: 4px; margin: 4px 0; }
+#preset-inks .ink-row { margin: 0; }
+#preset-inks .ink-row span.n { width: 14px; font-size: 12px; font-weight: 700; color: var(--muted); }
 #sep-inks { display: flex; flex-direction: column; gap: 4px; margin: 4px 0; }
 #sep-inks .ink-row { margin: 0; }
 #sep-inks .ink-row span.n { width: 14px; font-size: 12px; font-weight: 700; color: var(--muted); }

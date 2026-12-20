@@ -207,28 +207,62 @@ function setupPresets() {
   const sel = $("#preset");
   for (const p of RisoPresets) sel.add(new Option(p.name, p.id));
   const pair = $("#pair");
+  let chosen = [];
+  const renderInks = () => {
+    const box = $("#preset-inks");
+    box.innerHTML = "";
+    chosen.forEach((name, i) => {
+      const row = document.createElement("div");
+      row.className = "ink-row";
+      const num = document.createElement("span");
+      num.className = "n";
+      num.textContent = i + 1;
+      const sw = document.createElement("span");
+      sw.className = "swatch";
+      sw.style.background = inkHex(name);
+      const s2 = document.createElement("select");
+      s2.setAttribute("aria-label", `Chart ink ${i + 1}`);
+      for (const ink of state.inks) s2.add(new Option(ink.name + (ink.fluorescent ? " ✦" : ""), ink.name));
+      s2.value = name;
+      s2.addEventListener("change", () => {
+        chosen[i] = s2.value;
+        const match = [...pair.options].find(o => o.value === chosen.join("|"));
+        if (match) pair.value = match.value;
+        else {
+          if (![...pair.options].some(o => o.value === "")) pair.add(new Option("Custom", ""));
+          pair.value = "";
+        }
+        renderInks();
+      });
+      row.append(num, sw, s2);
+      box.append(row);
+    });
+  };
   const describe = () => {
     const p = RisoPresets.find(x => x.id === sel.value);
-    $("#pair-row").hidden = !p?.pairs;
-    if (p?.pairs && pair.dataset.preset !== p.id) {
+    if (!p) return;
+    $("#pair-row").hidden = !p.pairs;
+    if (p.pairs) {
       pair.innerHTML = "";
-      // the chart's own suggested inks come first, then the classic pairs
+      // the chart's own suggested inks come first, then the classic sets
       const list = [p.inks, ...p.pairs.filter(x => x.join() !== p.inks.join())];
       list.forEach(inks => pair.add(new Option(inks.join(" + "), inks.join("|"))));
-      pair.dataset.preset = p.id;
     }
-    $("#preset-desc").textContent = p ? `${p.description}${p.pairs ? "" : ` Inks: ${p.inks.join(", ")}.`}` : "";
+    chosen = p.inks.slice();
+    renderInks();
+    $("#preset-desc").textContent = p.description;
   };
+  pair.addEventListener("change", () => { if (pair.value) { chosen = pair.value.split("|"); renderInks(); } });
   sel.addEventListener("change", describe);
   describe();
-  $("#preset-load").addEventListener("click", () => loadPreset(sel.value, $("#pair-row").hidden ? null : pair.value.split("|")));
+  $("#preset-load").addEventListener("click", () => loadPreset(sel.value, chosen.slice()));
 }
 
 /** Replace the current masters with a built-in test chart. */
-function loadPreset(id, inkPair = null) {
+function loadPreset(id, inkList = null) {
   const p = RisoPresets.find(x => x.id === id);
   if (!p) return;
-  const inks = inkPair || p.inks;
+  const inks = inkList || p.inks;
   for (const l of state.layers) worker.postMessage({ type: "remove", id: l.master_id });
   state.layers = [];
   $("#dpi").value = 300; // charts are drawn at 300 dpi
