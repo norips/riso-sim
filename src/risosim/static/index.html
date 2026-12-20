@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RisoSim</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1>RisoSim</h1>
+    <p class="tag">Stack greyscale masters, pick an ink and a print order for each, and preview the print.</p>
+  </header>
+
+  <main>
+    <aside class="panel" id="left">
+      <section>
+        <h2>Masters <span class="hint">printed top to bottom: first drum first</span></h2>
+        <label id="drop" class="drop">
+          <input id="file" type="file" accept="image/*" multiple hidden>
+          <strong>Drop greyscale masters here</strong>
+          <span>or click to choose files. Black = full ink, white = no ink.</span>
+        </label>
+        <ol id="layers"></ol>
+      </section>
+    </aside>
+
+    <section id="viewer">
+      <div class="toolbar">
+        <div class="seg" role="group" aria-label="Zoom">
+          <button id="zoom-fit" class="on" type="button">Fit</button>
+          <button id="zoom-100" type="button">100%</button>
+        </div>
+        <span id="status" aria-live="polite"></span>
+        <div class="spacer"></div>
+        <button id="reseed" type="button" title="New random variation of grain, banding and misregistration">New pull</button>
+        <button id="download" class="primary" type="button" disabled>Download full-size PNG</button>
+      </div>
+      <div id="stage" class="fit">
+        <div id="empty">Add one or more masters to see the print.</div>
+        <img id="preview" alt="Simulated riso print" hidden>
+      </div>
+    </section>
+
+    <aside class="panel" id="right">
+      <section>
+        <h2>Paper</h2>
+        <div class="papers" id="papers"></div>
+        <label class="row">Custom <input type="color" id="paper" value="#f6f3ec"></label>
+      </section>
+      <section>
+        <h2>Screen</h2>
+        <label class="row">Type
+          <select id="screen">
+            <option value="grain">Grain (stochastic)</option>
+            <option value="dots">Halftone dots</option>
+            <option value="lines">Line screen</option>
+            <option value="none">None (contone)</option>
+          </select>
+        </label>
+        <label class="row">Master DPI <input type="number" id="dpi" min="50" max="1200" step="1" value="300"></label>
+        <div id="am-opts">
+          <label class="row">LPI <input type="range" id="lpi" min="20" max="150" step="1" value="65"><output></output></label>
+        </div>
+        <div id="fm-opts">
+          <label class="row">Grain size <input type="range" id="grain_size" min="0.5" max="4" step="0.1" value="1"><output></output></label>
+        </div>
+      </section>
+      <section>
+        <h2>Press</h2>
+        <label class="row">Dot gain <input type="range" id="dot_gain" min="0" max="0.5" step="0.01" value="0.12"><output></output></label>
+        <label class="row">Ink spread <input type="range" id="ink_spread" min="0" max="3" step="0.05" value="0.6"><output></output></label>
+        <label class="row">Unevenness <input type="range" id="unevenness" min="0" max="0.6" step="0.01" value="0.12"><output></output></label>
+        <label class="row">Drum banding <input type="range" id="banding" min="0" max="0.3" step="0.01" value="0.04"><output></output></label>
+        <label class="row">Speckle <input type="range" id="speckle" min="0" max="0.1" step="0.005" value="0.015"><output></output></label>
+        <label class="row">Paper texture <input type="range" id="paper_texture" min="0" max="0.2" step="0.005" value="0.035"><output></output></label>
+        <label class="row">Random misregistration (px) <input type="range" id="misregistration" min="0" max="20" step="0.5" value="0"><output></output></label>
+        <label class="row">Seed <input type="number" id="seed" min="0" step="1" value="1"></label>
+      </section>
+      <section>
+        <button id="reset" type="button">Reset press settings</button>
+      </section>
+    </aside>
+  </main>
+
+  <template id="layer-tpl">
+    <li class="layer">
+      <div class="head">
+        <span class="grip" title="Drag to change print order">⋮⋮</span>
+        <span class="num"></span>
+        <img class="thumb" alt="">
+        <div class="title">
+          <span class="name"></span>
+          <span class="dims"></span>
+        </div>
+        <div class="actions">
+          <button class="up" type="button" title="Print earlier">↑</button>
+          <button class="down" type="button" title="Print later">↓</button>
+          <button class="vis" type="button" title="Hide/show this drum">👁</button>
+          <button class="del" type="button" title="Remove">✕</button>
+        </div>
+      </div>
+      <div class="ink-row">
+        <span class="swatch"></span>
+        <select class="ink"></select>
+        <input type="color" class="custom" title="Custom ink colour">
+      </div>
+      <details>
+        <summary>Drum settings</summary>
+        <label class="row">Density <input type="range" class="density" min="0" max="1.5" step="0.01" value="1"><output></output></label>
+        <label class="row">Opacity <input type="range" class="opacity" min="0" max="1" step="0.01"><output></output></label>
+        <label class="row">Offset X (px) <input type="number" class="offset_x" step="0.5" value="0"></label>
+        <label class="row">Offset Y (px) <input type="number" class="offset_y" step="0.5" value="0"></label>
+        <label class="row">Rotation (°) <input type="number" class="rotation" step="0.05" min="-10" max="10" value="0"></label>
+        <label class="row">Screen angle (°) <input type="number" class="angle" step="1" min="-180" max="180" placeholder="auto"></label>
+        <label class="row check"><input type="checkbox" class="invert"> Invert (white = ink)</label>
+      </details>
+    </li>
+  </template>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
