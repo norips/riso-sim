@@ -48,14 +48,23 @@ You can also just open `web/` with any static file server.
 
 ## Calibration
 
-The default press settings are tuned against a photographed RISOTTO test
-print (Medium Blue on Context Natural, RISO "screen 106"). The tuning covers
-grain strength, ink mottling, banding, and the dot gain curve: shadows fill in
-much more than highlights. Grain, paper texture and speckle are drawn at their
-physical size from **Master DPI**, which is read from PNG/JPEG files when they
-record it. When a preview is smaller than the printer's dots, those textures
-average out the way they do to the eye, instead of showing as harsh
-pixel noise.
+The defaults are fitted to an aligned pair: a RISOTTO test print (Medium Blue
+on Context Natural, RISO "screen 106") and the greyscale file it was printed
+from. With default settings, rendering that file in Medium Blue matches the
+photo to within about 5 RGB levels on flat tints, with similar grain strength.
+
+- **Tone curve** (`TONE_KNOTS` in `web/engine.js`): measured master coverage →
+  printed ink area. Light tints hold a minimum dot, mid-tones print lighter,
+  and shadows fill in. **Dot gain** scales it (0 = linear, 1 = measured).
+- **Paper scatter** (Yule–Nielsen n = 4): light scattering in the paper makes
+  tints deeper and more saturated than their area alone suggests.
+- **Grain**: sub-pixel stochastic dots, plus fine ink mottle and slight
+  clumping. No speckle, and almost no banding or blotches.
+- **Colours**: the "Natural" paper and Medium Blue are taken from the photo.
+  The other inks still use RISO's published screen colours.
+
+Grain, paper texture and speckle are drawn at their physical size from
+**Master DPI**, which is read from PNG/JPEG files when they record it.
 
 ## How the simulation works
 

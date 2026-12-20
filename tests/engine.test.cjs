@@ -8,7 +8,7 @@ const E = require(path.join(__dirname, "../web/engine.js"));
 const INKS = JSON.parse(fs.readFileSync(path.join(__dirname, "../web/inks.json"), "utf8"));
 const ink = name => INKS.find(i => i.name === name);
 
-const CLEAN = { paper_texture: 0, unevenness: 0, banding: 0, speckle: 0, dot_gain: 0, ink_spread: 0, screen: "none" };
+const CLEAN = { paper_texture: 0, unevenness: 0, banding: 0, speckle: 0, dot_gain: 0, ink_spread: 0, mottle: 0, clumping: 0, scatter: 1, screen: "none" };
 const solid = (v, w = 32, h = 32) => ({ width: w, height: h, data: new Uint8Array(w * h).fill(v) });
 const px = (img, x = 0, y = 0) => Array.from(img.data.slice((y * img.width + x) * 4, (y * img.width + x) * 4 + 3));
 const sum = a => a.reduce((s, v) => s + v, 0);
@@ -51,7 +51,7 @@ test("invert treats white as ink", () => {
 
 for (const screen of ["grain", "dots", "lines"]) {
   test(`${screen} screen keeps a 50% tone near 50%`, () => {
-    const out = E.render([{ master: solid(128, 256, 256), ink: ink("Black") }], { ...CLEAN, paper: "#FFFFFF", screen });
+    const out = E.render([{ master: solid(128, 256, 256), ink: ink("Black") }], { ...CLEAN, paper: "#FFFFFF", screen, grain_size: 2 });
     let inked = 0;
     for (let i = 0; i < out.data.length; i += 4) inked += 1 - out.data[i] / 255;
     const frac = inked / (out.data.length / 4);
@@ -115,7 +115,7 @@ test("downscaled previews don't exaggerate grain", () => {
   // 50% tone at full size is binary dots; at 1/6 scale pixels average many
   // dots, so the visible noise must be much lower than at full size.
   const m = solid(128, 600, 600);
-  const o = { paper: "#FFFFFF", unevenness: 0, banding: 0, speckle: 0, paper_texture: 0, ink_spread: 0 };
+  const o = { paper: "#FFFFFF", unevenness: 0, banding: 0, speckle: 0, paper_texture: 0, ink_spread: 0, mottle: 0, clumping: 0, grain_size: 2, scatter: 1 };
   const std = img => {
     // compare in linear light, which is what the eye averages over many dots
     const lin = c => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
@@ -130,8 +130,21 @@ test("downscaled previews don't exaggerate grain", () => {
 });
 
 test("dot gain is stronger in the shadows than in the highlights", () => {
-  const o = { ...CLEAN, paper: "#FFFFFF", dot_gain: 0.35 };
+  const o = { ...CLEAN, paper: "#FFFFFF", dot_gain: 1 };
   const cov = v => 255 - px(E.render([{ master: solid(v), ink: ink("Black") }], o))[0];
   const base = v => 255 - px(E.render([{ master: solid(v), ink: ink("Black") }], { ...o, dot_gain: 0 }))[0];
   assert.ok(cov(77) - base(77) > cov(178) - base(178)); // 70% gains more than 30%
+});
+
+test("defaults reproduce the measured RISOTTO tint colours", () => {
+  // Medium Blue on Context Natural, flat patches, mean RGB measured on the
+  // reference photo (average of swatches and gradient). Within 6 levels.
+  const want = { 0.3: [203, 205, 218], 0.5: [154, 162, 205], 0.7: [85, 102, 189], 1: [36, 55, 171] };
+  for (const [c, rgb] of Object.entries(want)) {
+    const m = solid(Math.round(255 * (1 - c)), 160, 160);
+    const o = E.render([{ master: m, ink: ink("Medium Blue") }], {});
+    const s = [0, 0, 0];
+    for (let i = 0; i < o.data.length; i += 4) for (let k = 0; k < 3; k++) s[k] += o.data[i + k];
+    s.forEach((v, k) => assert.ok(Math.abs(v / (o.data.length / 4) - rgb[k]) <= 6, `${c}: ${s.map(x => Math.round(x / (o.data.length / 4)))} vs ${rgb}`));
+  }
 });
