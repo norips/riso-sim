@@ -1,0 +1,9 @@
+{
+  "name": "risosim-photoshop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "RisoSim Photoshop UXP panel",
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  }
+}

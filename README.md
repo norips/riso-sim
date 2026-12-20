@@ -37,6 +37,12 @@ pixi run start --host 0.0.0.0 --port 8080
 
 Add `--open` to open your browser automatically.
 
+## Photoshop panel
+
+`photoshop-plugin/` holds a Photoshop (UXP) panel that lets you work on each
+ink as a layer group, with a live overprint preview, and exports the greyscale
+masters for RisoSim. See [photoshop-plugin/README.md](photoshop-plugin/README.md).
+
 ## How the simulation works
 
 Each master is processed in print order (see `src/risosim/engine.py`):

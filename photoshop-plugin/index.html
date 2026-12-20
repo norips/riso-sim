@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <section>
+      <h2>Paper</h2>
+      <div class="row">
+        <input id="paperHex" type="text" value="#F6F3EC" />
+        <span id="paperSwatch" class="swatch"></span>
+        <sp-button id="setPaper" variant="secondary">Set paper</sp-button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Add ink</h2>
+      <select id="inkSelect"></select>
+      <div class="row">
+        <input id="customHex" type="text" placeholder="or custom #hex" />
+        <sp-button id="addInk" variant="cta">Add ink</sp-button>
+      </div>
+    </section>
+
+    <section>
+      <div class="row spread">
+        <h2>Inks (print order)</h2>
+        <sp-action-button id="refresh" quiet>Refresh</sp-action-button>
+      </div>
+      <ol id="inkList"></ol>
+      <p id="empty" class="hint">No inks yet. Add one, then paint in greyscale: black = full ink.</p>
+      <label class="row"><input id="showColours" type="checkbox" checked /> Show ink colours</label>
+    </section>
+
+    <section>
+      <sp-button id="exportMasters" variant="secondary">Export masters…</sp-button>
+      <p class="hint">One greyscale PNG per drum, numbered in print order, plus job.json.</p>
+    </section>
+
+    <p id="status" class="status"></p>
+
+    <script src="index.js"></script>
+  </body>
+</html>
