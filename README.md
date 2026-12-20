@@ -14,6 +14,9 @@ you what the print will look like.
 - Tune the press: dot gain, ink spread, uneven ink density, drum banding,
   missing-ink speckle, paper texture and misregistration (per drum, or random
   with "New pull").
+- Fast previews: masters are downscaled once per preview size (Fast 800 px,
+  Balanced 1200 px or fit screen), with a half-size draft while you drag a
+  slider. The 100% view and the PNG export always use full resolution.
 - Download the full-size render as a PNG.
 
 ## Run it
@@ -42,6 +45,17 @@ pixi run test                       # renderer tests
 ```
 
 You can also just open `web/` with any static file server.
+
+## Calibration
+
+The default press settings are tuned against a photographed RISOTTO test
+print (Medium Blue on Context Natural, RISO "screen 106"). The tuning covers
+grain strength, ink mottling, banding, and the dot gain curve: shadows fill in
+much more than highlights. Grain, paper texture and speckle are drawn at their
+physical size from **Master DPI**, which is read from PNG/JPEG files when they
+record it. When a preview is smaller than the printer's dots, those textures
+average out the way they do to the eye, instead of showing as harsh
+pixel noise.
 
 ## Photoshop panel
 

@@ -3,6 +3,26 @@
 importScripts("engine.js");
 
 const masters = new Map();
+// Downscaled copies of masters per preview size, so a preview only touches
+// preview-sized pixels instead of re-shrinking the full-size master each time.
+const scaled = new Map();
+const MAX_SCALED = 24;
+
+function scaledMaster(id, w, h) {
+  const master = masters.get(id);
+  if (!master) throw new Error("master not loaded");
+  if (master.width <= w * 1.5 && master.height <= h * 1.5) return master;
+  const key = `${id}@${w}x${h}`;
+  let m = scaled.get(key);
+  if (m) {
+    scaled.delete(key); // refresh LRU position
+  } else {
+    m = RisoEngine.resizeMaster(master, w, h);
+  }
+  scaled.set(key, m);
+  while (scaled.size > MAX_SCALED) scaled.delete(scaled.keys().next().value);
+  return m;
+}
 
 self.onmessage = e => {
   const msg = e.data;
@@ -10,6 +30,7 @@ self.onmessage = e => {
     masters.set(msg.id, msg.master);
   } else if (msg.type === "remove") {
     masters.delete(msg.id);
+    for (const key of [...scaled.keys()]) if (key.startsWith(`${msg.id}@`)) scaled.delete(key);
   } else if (msg.type === "render") {
     try {
       const result = renderJob(msg);
@@ -28,12 +49,13 @@ function renderJob({ layers, options, maxSize }) {
   const longest = Math.max(base.width, base.height);
   if (maxSize && longest > maxSize) scale = maxSize / longest;
 
+  const w = Math.max(1, Math.round(base.width * scale));
+  const h = Math.max(1, Math.round(base.height * scale));
   const visible = [];
   for (const l of layers) {
-    const master = masters.get(l.master_id);
-    if (!master) throw new Error("master not loaded");
+    if (!masters.has(l.master_id)) throw new Error("master not loaded");
     if (l.visible === false) continue;
-    visible.push({ ...l, master });
+    visible.push({ ...l, master: scaledMaster(l.master_id, w, h) });
   }
   const opts = { ...options, scale, canvas: { width: base.width, height: base.height } };
   if (!visible.length) {

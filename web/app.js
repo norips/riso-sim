@@ -11,7 +11,8 @@ const PAPERS = [
 ];
 const OPTION_KEYS = ["screen", "dpi", "lpi", "grain_size", "dot_gain", "ink_spread", "unevenness",
   "banding", "speckle", "paper_texture", "misregistration", "seed"];
-const STORAGE_KEY = "risosim.options.v1";
+const STORAGE_KEY = "risosim.options.v2"; // v2: defaults recalibrated on a real print
+const PREVIEW_KEY = "risosim.preview.v1";
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const state = { inks: [], layers: [], options: {}, zoom: "fit" };
@@ -26,7 +27,7 @@ async function init() {
   setupOptions();
   setupDrop();
   setupToolbar();
-  window.addEventListener("resize", debounce(() => state.zoom === "fit" && scheduleRender(), 300));
+  window.addEventListener("resize", debounce(() => state.zoom === "fit" && scheduleRender(0), 300));
 }
 
 function defaults() {
@@ -48,7 +49,7 @@ function setupOptions() {
     const el = document.getElementById(k);
     el.value = opts[k];
     if (el.value === "" || (el.tagName === "SELECT" && el.selectedIndex < 0)) el.value = defaults()[k];
-    el.addEventListener("input", () => { readOptions(); scheduleRender(); });
+    el.addEventListener("input", () => { readOptions(); scheduleRender(); if (k === "dpi") renderLayerList(); });
   }
   const paperEl = $("#paper");
   paperEl.value = opts.paper.toLowerCase();
@@ -108,6 +109,10 @@ function setupToolbar() {
     readOptions(); scheduleRender();
   });
   $("#download").addEventListener("click", download);
+  const ps = $("#preview-size");
+  const saved = localStorage.getItem(PREVIEW_KEY);
+  if (saved && [...ps.options].some(o => o.value === saved)) ps.value = saved;
+  ps.addEventListener("change", () => { localStorage.setItem(PREVIEW_KEY, ps.value); scheduleRender(0); });
 }
 
 function setZoom(z) {
@@ -131,6 +136,16 @@ async function addFiles(fileList) {
       setStatus(`${f.name}: this browser can't read that file. Export the master as PNG or JPEG.`, true);
       continue;
     }
+    // The first master sets the print resolution when its file records one,
+    // so grain and texture are drawn at their real physical size.
+    if (!state.layers.length) {
+      const dpi = readDpi(new Uint8Array(await f.slice(0, 65536).arrayBuffer()));
+      if (dpi) {
+        $("#dpi").value = dpi;
+        readOptions();
+        setStatus(`${f.name}: ${dpi} dpi from the file`);
+      }
+    }
     const id = `m${nextLocalId}`;
     worker.postMessage({ type: "add", id, master });
     const used = new Set(state.layers.map(l => l.ink));
@@ -143,6 +158,35 @@ async function addFiles(fileList) {
   }
   renderLayerList();
   scheduleRender(0);
+}
+
+/** Resolution stored in a PNG (pHYs) or JPEG (JFIF) header, or null. */
+function readDpi(b) {
+  const u32 = i => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) {
+    for (let i = 8; i + 8 <= b.length;) {
+      const len = u32(i), type = String.fromCharCode(b[i + 4], b[i + 5], b[i + 6], b[i + 7]);
+      if (type === "pHYs" && i + 17 <= b.length && b[i + 16] === 1) {
+        const dpi = Math.round(u32(i + 8) * 0.0254); // pixels per metre -> per inch
+        return dpi >= 50 && dpi <= 2400 ? dpi : null;
+      }
+      if (type === "IDAT") break;
+      i += 12 + len;
+    }
+  } else if (b[0] === 0xff && b[1] === 0xd8) {
+    for (let i = 2; i + 4 < b.length;) {
+      if (b[i] !== 0xff) break;
+      const marker = b[i + 1], len = (b[i + 2] << 8) | b[i + 3];
+      if (marker === 0xe0 && String.fromCharCode(b[i + 4], b[i + 5], b[i + 6], b[i + 7]) === "JFIF") {
+        const unit = b[i + 11], x = (b[i + 12] << 8) | b[i + 13];
+        const dpi = unit === 1 ? x : unit === 2 ? Math.round(x * 2.54) : 0;
+        return dpi >= 50 && dpi <= 2400 ? dpi : null;
+      }
+      if (marker === 0xda) break;
+      i += 2 + len;
+    }
+  }
+  return null;
 }
 
 /** Decode an image file in the browser into a greyscale master and a thumbnail. */
@@ -191,7 +235,10 @@ function renderLayerList() {
     $(".thumb", li).src = layer.thumb;
     $(".name", li).textContent = layer.name;
     $(".name", li).title = layer.name;
-    $(".dims", li).textContent = `${layer.width}×${layer.height}px`;
+    const dpi = state.options.dpi || 300;
+    const cm = v => (v / dpi * 2.54).toFixed(1);
+    $(".dims", li).textContent = `${layer.width}×${layer.height}px · ${cm(layer.width)}×${cm(layer.height)} cm`;
+    $(".dims", li).title = `${layer.width}×${layer.height} px, printed at ${dpi} dpi = ${cm(layer.width)} × ${cm(layer.height)} cm`;
 
     const sel = $(".ink", li);
     for (const ink of state.inks) {
@@ -327,42 +374,62 @@ function onWorkerMessage(e) {
   else waiter.resolve({ ...msg, ms: performance.now() - waiter.t0 });
 }
 
-let renderTimer = null;
-function scheduleRender(delay = 120) {
-  clearTimeout(renderTimer);
-  renderTimer = setTimeout(doRender, delay);
+// While settings change quickly (dragging a slider) a half-size draft is
+// rendered right away; the full preview follows once input pauses.
+let draftTimer = null, refineTimer = null;
+function scheduleRender(delay = 40) {
+  clearTimeout(draftTimer);
+  clearTimeout(refineTimer);
+  if (delay === 0) { doRender(false); return; }
+  draftTimer = setTimeout(() => doRender(true), delay);
+  refineTimer = setTimeout(() => doRender(false), 350);
+}
+
+function previewMaxSize(draft) {
+  if (state.zoom === "actual") return null; // 100%: full resolution
+  const stage = $("#stage");
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const screen = Math.round(Math.max(stage.clientWidth, stage.clientHeight) * dpr);
+  const choice = $("#preview-size").value;
+  let size = choice === "screen" ? screen : Math.min(Number(choice), screen);
+  if (draft) size = Math.round(size / 2);
+  return Math.max(64, size);
 }
 
 let previewSeq = 0;
-async function doRender() {
+async function doRender(draft) {
   const canvas = $("#preview");
   if (!state.layers.length) {
     canvas.hidden = true; $("#empty").hidden = false; setStatus("");
     return;
   }
+  // a draft of the full-resolution view would still be slow; skip it
+  if (draft && state.zoom === "actual") return;
   const stage = $("#stage");
-  const dpr = window.devicePixelRatio || 1;
-  const maxSize = state.zoom === "fit"
-    ? Math.round(Math.max(stage.clientWidth, stage.clientHeight) * Math.min(dpr, 2))
-    : null;
+  const maxSize = previewMaxSize(draft);
   const mine = ++previewSeq;
   stage.classList.add("loading");
-  setStatus("Printing…");
+  setStatus(draft ? "Draft…" : "Printing…");
   try {
     const r = await runJob(maxSize);
-    if (mine !== previewSeq) return;
+    if (mine < shownSeq) return; // never paint an older result over a newer one
+    shownSeq = mine;
     canvas.width = r.width;
     canvas.height = r.height;
     canvas.getContext("2d").putImageData(new ImageData(r.data, r.width, r.height), 0, 0);
+    const dpr = window.devicePixelRatio || 1;
     canvas.style.width = state.zoom === "actual" ? `${r.width / dpr}px` : "";
     canvas.hidden = false; $("#empty").hidden = true;
-    setStatus(`Rendered in ${(r.ms / 1000).toFixed(1)} s`);
+    if (mine === previewSeq) {
+      setStatus(draft ? "Draft" : `Preview ${r.width}×${r.height} px · ${(r.ms / 1000).toFixed(1)} s`);
+    }
   } catch (err) {
     if (err.name !== "AbortError") setStatus(err.message, true);
   } finally {
     if (mine === previewSeq) stage.classList.remove("loading");
   }
 }
+let shownSeq = 0;
 
 async function download() {
   const btn = $("#download");
