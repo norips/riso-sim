@@ -14,6 +14,9 @@ you what the print will look like.
 - Tune the press: dot gain, ink spread, uneven ink density, drum banding,
   missing-ink speckle, paper texture and misregistration (per drum, or random
   with "New pull").
+- Fast previews: masters are downscaled once per preview size (Fast 800 px,
+  Balanced 1200 px or fit screen), with a half-size draft while you drag a
+  slider. The 100% view and the PNG export always use full resolution.
 - Download the full-size render as a PNG.
 
 ## Run it

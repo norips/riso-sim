@@ -31,6 +31,13 @@
           <button id="zoom-fit" class="on" type="button">Fit</button>
           <button id="zoom-100" type="button">100%</button>
         </div>
+        <label class="inline" title="Longest side of the preview. Smaller is faster; 100% view and the PNG export always use full resolution.">Preview
+          <select id="preview-size">
+            <option value="800">Fast · 800 px</option>
+            <option value="1200" selected>Balanced · 1200 px</option>
+            <option value="screen">Sharp · fit screen</option>
+          </select>
+        </label>
         <span id="status" aria-live="polite"></span>
         <div class="spacer"></div>
         <button id="reseed" type="button" title="New random variation of grain, banding and misregistration">New pull</button>

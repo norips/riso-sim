@@ -12,6 +12,7 @@ const PAPERS = [
 const OPTION_KEYS = ["screen", "dpi", "lpi", "grain_size", "dot_gain", "ink_spread", "unevenness",
   "banding", "speckle", "paper_texture", "misregistration", "seed"];
 const STORAGE_KEY = "risosim.options.v1";
+const PREVIEW_KEY = "risosim.preview.v1";
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const state = { inks: [], layers: [], options: {}, zoom: "fit" };
@@ -26,7 +27,7 @@ async function init() {
   setupOptions();
   setupDrop();
   setupToolbar();
-  window.addEventListener("resize", debounce(() => state.zoom === "fit" && scheduleRender(), 300));
+  window.addEventListener("resize", debounce(() => state.zoom === "fit" && scheduleRender(0), 300));
 }
 
 function defaults() {
@@ -108,6 +109,10 @@ function setupToolbar() {
     readOptions(); scheduleRender();
   });
   $("#download").addEventListener("click", download);
+  const ps = $("#preview-size");
+  const saved = localStorage.getItem(PREVIEW_KEY);
+  if (saved && [...ps.options].some(o => o.value === saved)) ps.value = saved;
+  ps.addEventListener("change", () => { localStorage.setItem(PREVIEW_KEY, ps.value); scheduleRender(0); });
 }
 
 function setZoom(z) {
@@ -327,42 +332,62 @@ function onWorkerMessage(e) {
   else waiter.resolve({ ...msg, ms: performance.now() - waiter.t0 });
 }
 
-let renderTimer = null;
-function scheduleRender(delay = 120) {
-  clearTimeout(renderTimer);
-  renderTimer = setTimeout(doRender, delay);
+// While settings change quickly (dragging a slider) a half-size draft is
+// rendered right away; the full preview follows once input pauses.
+let draftTimer = null, refineTimer = null;
+function scheduleRender(delay = 40) {
+  clearTimeout(draftTimer);
+  clearTimeout(refineTimer);
+  if (delay === 0) { doRender(false); return; }
+  draftTimer = setTimeout(() => doRender(true), delay);
+  refineTimer = setTimeout(() => doRender(false), 350);
+}
+
+function previewMaxSize(draft) {
+  if (state.zoom === "actual") return null; // 100%: full resolution
+  const stage = $("#stage");
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const screen = Math.round(Math.max(stage.clientWidth, stage.clientHeight) * dpr);
+  const choice = $("#preview-size").value;
+  let size = choice === "screen" ? screen : Math.min(Number(choice), screen);
+  if (draft) size = Math.round(size / 2);
+  return Math.max(64, size);
 }
 
 let previewSeq = 0;
-async function doRender() {
+async function doRender(draft) {
   const canvas = $("#preview");
   if (!state.layers.length) {
     canvas.hidden = true; $("#empty").hidden = false; setStatus("");
     return;
   }
+  // a draft of the full-resolution view would still be slow; skip it
+  if (draft && state.zoom === "actual") return;
   const stage = $("#stage");
-  const dpr = window.devicePixelRatio || 1;
-  const maxSize = state.zoom === "fit"
-    ? Math.round(Math.max(stage.clientWidth, stage.clientHeight) * Math.min(dpr, 2))
-    : null;
+  const maxSize = previewMaxSize(draft);
   const mine = ++previewSeq;
   stage.classList.add("loading");
-  setStatus("Printing…");
+  setStatus(draft ? "Draft…" : "Printing…");
   try {
     const r = await runJob(maxSize);
-    if (mine !== previewSeq) return;
+    if (mine < shownSeq) return; // never paint an older result over a newer one
+    shownSeq = mine;
     canvas.width = r.width;
     canvas.height = r.height;
     canvas.getContext("2d").putImageData(new ImageData(r.data, r.width, r.height), 0, 0);
+    const dpr = window.devicePixelRatio || 1;
     canvas.style.width = state.zoom === "actual" ? `${r.width / dpr}px` : "";
     canvas.hidden = false; $("#empty").hidden = true;
-    setStatus(`Rendered in ${(r.ms / 1000).toFixed(1)} s`);
+    if (mine === previewSeq) {
+      setStatus(draft ? "Draft" : `Preview ${r.width}×${r.height} px · ${(r.ms / 1000).toFixed(1)} s`);
+    }
   } catch (err) {
     if (err.name !== "AbortError") setStatus(err.message, true);
   } finally {
     if (mine === previewSeq) stage.classList.remove("loading");
   }
 }
+let shownSeq = 0;
 
 async function download() {
   const btn = $("#download");
