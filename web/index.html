@@ -31,6 +31,30 @@
           <p id="preset-desc" class="hint"></p>
           <button id="preset-load" type="button">Load chart (replaces masters)</button>
         </div>
+        <div class="presets" id="separate">
+          <h3>Colour image → masters</h3>
+          <label class="pick">
+            <input id="sep-file" type="file" accept="image/*" hidden>
+            <img id="sep-thumb" alt="" hidden>
+            <span id="sep-name">Choose a colour image…</span>
+          </label>
+          <label class="row">Channels
+            <select id="sep-count">
+              <option value="1">1 ink</option>
+              <option value="2">2 inks</option>
+              <option value="3" selected>3 inks</option>
+              <option value="4">4 inks</option>
+              <option value="5">5 inks</option>
+              <option value="6">6 inks</option>
+            </select>
+          </label>
+          <label class="row">Colour style
+            <select id="sep-style"></select>
+          </label>
+          <div id="sep-inks"></div>
+          <p id="sep-desc" class="hint"></p>
+          <button id="sep-run" type="button" disabled>Separate (replaces masters)</button>
+        </div>
         <ol id="layers"></ol>
         <button id="download-masters" type="button" disabled title="A .zip with every master as a greyscale PNG named after its print order and ink, plus the full-size preview">Download masters + preview (.zip)</button>
       </section>
@@ -147,6 +171,7 @@
 
   <script src="engine.js"></script>
   <script src="presets.js"></script>
+  <script src="separate.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

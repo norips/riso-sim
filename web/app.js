@@ -27,6 +27,7 @@ async function init() {
   setupOptions();
   setupDrop();
   setupPresets();
+  setupSeparation();
   setupToolbar();
   // re-render only when the stage really changed size (mobile browsers fire
   // resize when their address bar slides in and out)
@@ -235,6 +236,137 @@ function loadPreset(id, inkPair = null) {
   p.masters().forEach(([name, master], i) => addMaster(master, masterThumb(master), `${p.name}: ${name}`, inks[i]));
   renderLayerList();
   scheduleRender(0);
+}
+
+// --------------------------------------------------------- colour separation
+
+// Ready-made ink sets for the separation, most important ink first: with
+// fewer channels the first inks are used, with more the rest are picked
+// automatically to suit the image.
+const SEP_STYLES = [
+  { id: "auto", name: "Auto (best for the image)", inks: [] },
+  { id: "classic", name: "Classic (blue, pink, yellow, black)", inks: ["Blue", "Fluorescent Pink", "Yellow", "Black"] },
+  { id: "pop", name: "Fluo pop", inks: ["Fluorescent Pink", "Aqua", "Fluorescent Yellow", "Medium Blue"] },
+  { id: "vintage", name: "Vintage", inks: ["Teal", "Bright Red", "Sunflower", "Midnight"] },
+  { id: "duo", name: "Duotone blue + pink", inks: ["Medium Blue", "Fluorescent Pink"] },
+  { id: "blackred", name: "Black + red", inks: ["Black", "Bright Red"] },
+  { id: "sunset", name: "Sunset", inks: ["Purple", "Fluorescent Orange", "Yellow"] },
+  { id: "ocean", name: "Ocean", inks: ["Medium Blue", "Aqua", "Mint"] },
+  { id: "forest", name: "Forest", inks: ["Hunter Green", "Kelly Green", "Light Lime"] },
+  { id: "mono", name: "Monochrome black", inks: ["Black"] },
+  { id: "custom", name: "Custom: pick each ink", inks: [] },
+];
+const sep = { image: null, name: "", dpi: null, inks: [], worker: null, seq: 0 };
+
+function setupSeparation() {
+  const style = $("#sep-style"), count = $("#sep-count");
+  for (const st of SEP_STYLES) style.add(new Option(st.name, st.id));
+  const applyStyle = () => {
+    const st = SEP_STYLES.find(x => x.id === style.value), n = Number(count.value);
+    if (st.id !== "custom") sep.inks = Array.from({ length: n }, (_, i) => st.inks[i] || "");
+    else sep.inks = Array.from({ length: n }, (_, i) => sep.inks[i] || "");
+    renderSepInks();
+  };
+  style.addEventListener("change", applyStyle);
+  count.addEventListener("change", applyStyle);
+  applyStyle();
+
+  $("#sep-file").addEventListener("change", async e => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    try {
+      const bmp = await createImageBitmap(f);
+      const c = document.createElement("canvas");
+      c.width = bmp.width;
+      c.height = bmp.height;
+      const ctx = c.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(bmp, 0, 0);
+      sep.image = { width: bmp.width, height: bmp.height, data: ctx.getImageData(0, 0, bmp.width, bmp.height).data };
+      const t = document.createElement("canvas"), k = Math.min(1, 80 / Math.max(bmp.width, bmp.height));
+      t.width = Math.max(1, Math.round(bmp.width * k));
+      t.height = Math.max(1, Math.round(bmp.height * k));
+      t.getContext("2d").drawImage(bmp, 0, 0, t.width, t.height);
+      bmp.close();
+      $("#sep-thumb").src = t.toDataURL();
+      $("#sep-thumb").hidden = false;
+      sep.name = f.name.replace(/\.[^.]+$/, "");
+      sep.dpi = readDpi(new Uint8Array(await f.slice(0, 65536).arrayBuffer()));
+      $("#sep-name").textContent = `${f.name} · ${sep.image.width}×${sep.image.height}px`;
+      $("#sep-run").disabled = false;
+    } catch (err) {
+      setStatus(`${f.name}: this browser can't read that file. Try PNG or JPEG.`, true);
+    }
+  });
+  $("#sep-run").addEventListener("click", runSeparation);
+}
+
+function renderSepInks() {
+  const box = $("#sep-inks");
+  box.innerHTML = "";
+  sep.inks.forEach((name, i) => {
+    const row = document.createElement("div");
+    row.className = "ink-row";
+    const num = document.createElement("span");
+    num.className = "n";
+    num.textContent = i + 1;
+    const sw = document.createElement("span");
+    sw.className = "swatch";
+    sw.style.background = name ? inkHex(name) : "conic-gradient(#ffe800, #ff48b0, #0078bf, #00a95c, #ffe800)";
+    const sel = document.createElement("select");
+    sel.setAttribute("aria-label", `Ink ${i + 1}`);
+    sel.add(new Option("Auto (best for the image)", ""));
+    for (const ink of state.inks) if (ink.name !== "White") sel.add(new Option(ink.name + (ink.fluorescent ? " ✦" : ""), ink.name));
+    sel.value = name;
+    sel.addEventListener("change", () => {
+      sep.inks[i] = sel.value;
+      $("#sep-style").value = "custom";
+      renderSepInks();
+    });
+    row.append(num, sw, sel);
+    box.append(row);
+  });
+  const auto = sep.inks.filter(x => !x).length;
+  $("#sep-desc").textContent = (auto
+    ? `${auto === sep.inks.length ? "All inks" : `${auto} ink${auto > 1 ? "s" : ""}`} will be chosen from the catalogue to match the image. `
+    : "") + "Inks print lightest first; you can change inks and order afterwards.";
+}
+
+function runSeparation() {
+  if (!sep.image) return;
+  const btn = $("#sep-run");
+  btn.disabled = true;
+  if (!sep.worker) {
+    sep.worker = new Worker("worker.js");
+  }
+  const seq = ++sep.seq;
+  const byName = n => state.inks.find(i => i.name === n);
+  const fixed = sep.inks.filter(Boolean).map(byName);
+  const candidates = state.inks.filter(i => i.name !== "White");
+  setStatus(fixed.length < sep.inks.length ? "Choosing inks…" : "Separating…");
+  sep.worker.onmessage = e => {
+    const msg = e.data;
+    if (msg.seq !== seq) return;
+    if (msg.type === "progress") {
+      setStatus(`${msg.stage === "pick" ? "Choosing inks" : "Separating"}… ${Math.round(msg.value * 100)}%`);
+      return;
+    }
+    btn.disabled = false;
+    if (msg.type === "error") { setStatus(msg.message, true); return; }
+    for (const l of state.layers) worker.postMessage({ type: "remove", id: l.master_id });
+    state.layers = [];
+    if (sep.dpi) $("#dpi").value = sep.dpi;
+    readOptions();
+    msg.masters.forEach((m, i) => addMaster(m, masterThumb(m), `${sep.name}: ${msg.inks[i].name}`, msg.inks[i].name));
+    renderLayerList();
+    scheduleRender(0);
+    setStatus(`Separated into ${msg.inks.map(i => i.name).join(", ")}`);
+  };
+  // the image is copied, not transferred, so it can be separated again with other inks
+  sep.worker.postMessage({
+    type: "separate", seq, image: sep.image, inks: fixed, candidates, count: sep.inks.length,
+    options: { paper: state.options.paper, dot_gain: state.options.dot_gain, scatter: state.options.scatter },
+  });
 }
 
 /** Resolution stored in a PNG (pHYs) or JPEG (JFIF) header, or null. */

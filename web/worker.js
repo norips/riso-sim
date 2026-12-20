@@ -1,6 +1,6 @@
 /* Renders off the main thread so the UI stays responsive. */
 "use strict";
-importScripts("engine.js");
+importScripts("engine.js", "separate.js");
 
 const masters = new Map();
 // Downscaled copies of masters per preview size, so a preview only touches
@@ -31,6 +31,21 @@ self.onmessage = e => {
   } else if (msg.type === "remove") {
     masters.delete(msg.id);
     for (const key of [...scaled.keys()]) if (key.startsWith(`${msg.id}@`)) scaled.delete(key);
+  } else if (msg.type === "separate") {
+    // colour separation runs in its own worker instance, so the preview stays responsive
+    try {
+      const progress = (stage, value) => self.postMessage({ type: "progress", seq: msg.seq, stage, value });
+      let inks = msg.inks;
+      if (msg.count > inks.length) {
+        inks = RisoSeparate.pickInks(msg.image, msg.candidates, msg.count, msg.options, inks, v => progress("pick", v));
+      } else {
+        inks = RisoSeparate.printOrder(inks.slice(0, msg.count));
+      }
+      const masters = RisoSeparate.separate(msg.image, inks, msg.options, v => progress("separate", v));
+      self.postMessage({ type: "separated", seq: msg.seq, inks, masters }, masters.map(m => m.data.buffer));
+    } catch (err) {
+      self.postMessage({ type: "error", seq: msg.seq, message: String(err && err.message || err) });
+    }
   } else if (msg.type === "render") {
     try {
       const result = renderJob(msg);
