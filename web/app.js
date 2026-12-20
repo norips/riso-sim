@@ -28,7 +28,27 @@ async function init() {
   setupDrop();
   setupPresets();
   setupToolbar();
-  window.addEventListener("resize", debounce(() => state.zoom === "fit" && scheduleRender(0), 300));
+  // re-render only when the stage really changed size (mobile browsers fire
+  // resize when their address bar slides in and out)
+  let stageSize = "";
+  window.addEventListener("resize", debounce(() => {
+    const st = $("#stage"), size = `${st.clientWidth}x${st.clientHeight}`;
+    if (size !== stageSize && state.zoom === "fit") scheduleRender(0);
+    stageSize = size;
+  }, 300));
+  for (const b of document.querySelectorAll("#tabs button")) {
+    b.addEventListener("click", () => {
+      document.body.classList.toggle("tab-right", b.dataset.tab === "right");
+      for (const o of document.querySelectorAll("#tabs button")) {
+        o.classList.toggle("on", o === b);
+        o.setAttribute("aria-selected", o === b);
+      }
+      // if the page was scrolled down, start the new tab at its top, right under the tabs
+      const panel = $(`#${b.dataset.tab}`);
+      const y = panel.getBoundingClientRect().top + window.scrollY - $("#tabs").getBoundingClientRect().bottom;
+      if (window.scrollY > y) window.scrollTo(0, y);
+    });
+  }
 }
 
 function defaults() {
