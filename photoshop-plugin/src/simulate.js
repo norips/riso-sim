@@ -43,7 +43,7 @@ function previewSize(width, height, maxSide) {
 function renderOptions(settings, dpi, scale, canvas) {
   return {
     canvas: canvas || null,
-    paper: naming.normalizeHex(settings.paper || "#F6F3EC"),
+    paper: naming.normalizeHex(settings.paper || "#EEEBDF"),
     screen: settings.screen || "grain",
     misregistration: Number(settings.misregistration) || 0,
     seed: Number(settings.seed) || 1,
