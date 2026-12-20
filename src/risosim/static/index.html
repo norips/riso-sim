@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>RisoSim</title>
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header>
@@ -19,7 +19,7 @@
         <label id="drop" class="drop">
           <input id="file" type="file" accept="image/*" multiple hidden>
           <strong>Drop greyscale masters here</strong>
-          <span>or click to choose files. Black = full ink, white = no ink.</span>
+          <span>or click to choose files (PNG, JPEG, WebP…). Black = full ink, white = no ink. Files never leave your computer.</span>
         </label>
         <ol id="layers"></ol>
       </section>
@@ -38,7 +38,7 @@
       </div>
       <div id="stage" class="fit">
         <div id="empty">Add one or more masters to see the print.</div>
-        <img id="preview" alt="Simulated riso print" hidden>
+        <canvas id="preview" aria-label="Simulated riso print" hidden></canvas>
       </div>
     </section>
 
@@ -118,6 +118,7 @@
     </li>
   </template>
 
-  <script src="/static/app.js"></script>
+  <script src="engine.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>

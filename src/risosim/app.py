@@ -12,7 +12,7 @@ from typing import Literal
 
 import numpy as np
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, Field
@@ -200,11 +200,10 @@ def create_app() -> FastAPI:
             media = "image/png"
         return Response(buf.getvalue(), media_type=media, headers={"Cache-Control": "no-store"})
 
-    @app.get("/")
-    def index() -> FileResponse:
-        return FileResponse(str(STATIC_DIR / "index.html"))
-
+    # The UI is a static site that renders in the browser; the API above stays
+    # available for scripts and plugins that want server-side rendering.
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+    app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True), name="site")
     return app
 
 

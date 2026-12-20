@@ -1,0 +1,91 @@
+// Tests for the browser renderer. Run with: pixi run test-js
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const fs = require("node:fs");
+
+const E = require(path.join(__dirname, "../../src/risosim/static/engine.js"));
+const INKS = JSON.parse(fs.readFileSync(path.join(__dirname, "../../src/risosim/static/inks.json"), "utf8"));
+const ink = name => INKS.find(i => i.name === name);
+
+const CLEAN = { paper_texture: 0, unevenness: 0, banding: 0, speckle: 0, dot_gain: 0, ink_spread: 0, screen: "none" };
+const solid = (v, w = 32, h = 32) => ({ width: w, height: h, data: new Uint8Array(w * h).fill(v) });
+const px = (img, x = 0, y = 0) => Array.from(img.data.slice((y * img.width + x) * 4, (y * img.width + x) * 4 + 3));
+const sum = a => a.reduce((s, v) => s + v, 0);
+
+test("white master leaves paper untouched", () => {
+  const out = E.render([{ master: solid(255), ink: ink("Blue") }], { ...CLEAN, paper: "#FFFFFF" });
+  assert.ok(out.data.every(v => v === 255));
+});
+
+test("full ink on white paper is the ink colour", () => {
+  for (const name of ["Blue", "Fluorescent Pink", "Yellow"]) {
+    const out = E.render([{ master: solid(0), ink: ink(name) }], { ...CLEAN, paper: "#FFFFFF" });
+    const want = E.hexToRgb(ink(name).hex);
+    px(out).forEach((v, i) => assert.ok(Math.abs(v - want[i]) <= 1, `${name}: ${px(out)} vs ${want}`));
+  }
+});
+
+test("overprint is darker than either ink and yellow+blue reads green", () => {
+  const out = E.render([{ master: solid(0), ink: ink("Yellow") }, { master: solid(0), ink: ink("Blue") }], { ...CLEAN, paper: "#FFFFFF" });
+  const p = px(out);
+  assert.ok(sum(p) < sum(E.hexToRgb("#FFE800")) && sum(p) < sum(E.hexToRgb("#0078BF")));
+  assert.ok(p[1] > p[0]);
+});
+
+test("print order matters with opacity, not without", () => {
+  const o = { ...CLEAN, paper: "#FFFFFF" };
+  const Y = { ...ink("Yellow"), opacity: 0.4 }, Bl = { ...ink("Blue"), opacity: 0.4 };
+  const a = E.render([{ master: solid(0), ink: Y }, { master: solid(0), ink: Bl }], o);
+  const b = E.render([{ master: solid(0), ink: Bl }, { master: solid(0), ink: Y }], o);
+  assert.ok(px(a)[2] > px(b)[2]);
+  const t = l => ({ master: solid(0), ink: ink(l), opacity: 0 });
+  const c = E.render([t("Yellow"), t("Blue")], o), d = E.render([t("Blue"), t("Yellow")], o);
+  px(c).forEach((v, i) => assert.ok(Math.abs(v - px(d)[i]) <= 1));
+});
+
+test("invert treats white as ink", () => {
+  const out = E.render([{ master: solid(255), ink: ink("Black"), invert: true }], { ...CLEAN, paper: "#FFFFFF" });
+  assert.ok(px(out).every(v => v <= 1));
+});
+
+for (const screen of ["grain", "dots", "lines"]) {
+  test(`${screen} screen keeps a 50% tone near 50%`, () => {
+    const out = E.render([{ master: solid(128, 256, 256), ink: ink("Black") }], { ...CLEAN, paper: "#FFFFFF", screen });
+    let inked = 0;
+    for (let i = 0; i < out.data.length; i += 4) inked += 1 - out.data[i] / 255;
+    const frac = inked / (out.data.length / 4);
+    assert.ok(frac > 0.3 && frac < 0.7, `coverage ${frac}`);
+  });
+}
+
+test("offset shifts the master", () => {
+  const m = solid(255, 64, 64);
+  for (let y = 0; y < 64; y++) for (let x = 30; x < 34; x++) m.data[y * 64 + x] = 0;
+  const o = { ...CLEAN, paper: "#FFFFFF" };
+  const a = E.render([{ master: m, ink: ink("Black") }], o);
+  const b = E.render([{ master: m, ink: ink("Black"), offset_x: 10 }], o);
+  assert.ok(px(a, 31, 20)[0] < 50 && px(b, 41, 20)[0] < 50 && px(b, 31, 20)[0] > 200);
+});
+
+test("scale sets the output size", () => {
+  const out = E.render([{ master: solid(0, 200, 100), ink: ink("Teal") }], { scale: 0.5 });
+  assert.equal(out.width, 100);
+  assert.equal(out.height, 50);
+});
+
+test("same seed is deterministic, new seed differs", () => {
+  const m = { width: 64, height: 64, data: Uint8Array.from({ length: 4096 }, (_, i) => i % 256) };
+  const r = seed => E.render([{ master: m, ink: ink("Blue") }], { seed }).data;
+  assert.deepEqual(r(3), r(3));
+  assert.notDeepEqual(r(3), r(4));
+});
+
+test("transparent pixels become paper in masters", () => {
+  const m = E.rgbaToMaster(new Uint8ClampedArray([0, 0, 0, 0, 0, 0, 0, 255]), 2, 1);
+  assert.deepEqual(Array.from(m.data), [255, 0]);
+});
+
+test("ink catalogue has unique names", () => {
+  assert.equal(new Set(INKS.map(i => i.name)).size, INKS.length);
+});
