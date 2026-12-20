@@ -4,8 +4,8 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const fs = require("node:fs");
 
-const E = require(path.join(__dirname, "../../src/risosim/static/engine.js"));
-const INKS = JSON.parse(fs.readFileSync(path.join(__dirname, "../../src/risosim/static/inks.json"), "utf8"));
+const E = require(path.join(__dirname, "../web/engine.js"));
+const INKS = JSON.parse(fs.readFileSync(path.join(__dirname, "../web/inks.json"), "utf8"));
 const ink = name => INKS.find(i => i.name === name);
 
 const CLEAN = { paper_texture: 0, unevenness: 0, banding: 0, speckle: 0, dot_gain: 0, ink_spread: 0, screen: "none" };

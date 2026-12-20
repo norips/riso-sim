@@ -1,33 +1,13 @@
 [workspace]
 name = "riso-sim"
-version = "0.1.0"
-description = "Risograph print simulator: stack greyscale masters, pick inks and print order, get a realistic preview."
+version = "0.2.0"
+description = "Risograph print simulator: stack greyscale masters, pick inks and print order, get a realistic preview. Runs entirely in the browser."
 channels = ["conda-forge"]
 platforms = ["linux-64", "win-64"]
 
 [dependencies]
-python = "3.12.*"
-numpy = ">=2.0"
-pillow = ">=10"
-fastapi = ">=0.110"
-uvicorn = ">=0.29"
-python-multipart = ">=0.0.9"
-
-[tasks]
-start = { cmd = "python -m risosim", cwd = "src", description = "Run the web server (default http://127.0.0.1:8000)" }
-static = { cmd = "python -m http.server 8000 --bind 127.0.0.1 --directory src/risosim/static", description = "Serve only the static site (no Python rendering), like GitHub Pages would" }
-dev = { cmd = "python -m risosim --reload", cwd = "src", description = "Run the web server with auto-reload" }
-
-[feature.test.dependencies]
-pytest = ">=8"
-httpx = ">=0.27"
 nodejs = ">=20"
 
-[feature.test.tasks]
-test-py = { cmd = "pytest -q", description = "Run the Python tests" }
-test-js = { cmd = "node --test tests/js/engine.test.cjs", description = "Run the browser renderer tests" }
-test = { depends-on = ["test-py", "test-js"], description = "Run all tests" }
-
-[environments]
-default = { features = ["test"], solve-group = "default" }
-prod = { features = [], solve-group = "default" }
+[tasks]
+start = { cmd = "node scripts/serve.cjs", description = "Serve the static site locally (default http://127.0.0.1:8000); add --host/--port/--open" }
+test = { cmd = "node --test tests/engine.test.cjs", description = "Run the renderer tests" }

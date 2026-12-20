@@ -1,7 +1,2 @@
 .pixi/
-__pycache__/
-*.egg-info/
-*.pyc
-.pytest_cache/
-dist/
-build/
+node_modules/
