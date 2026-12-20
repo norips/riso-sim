@@ -17,6 +17,8 @@ you what the print will look like.
 - Fast previews: masters are downscaled once per preview size (Fast 800 px,
   Balanced 1200 px or fit screen), with a half-size draft while you drag a
   slider. The 100% view and the PNG export always use full resolution.
+- Built-in test charts: a 3-ink and a 2-ink colour mixer (10 × 10 tint grid),
+  tint steps and overlapping gradients, generated in the browser at 300 dpi.
 - Download the full-size render as a PNG.
 
 ## Run it

@@ -21,6 +21,13 @@
           <strong>Drop greyscale masters here</strong>
           <span>or click to choose files (PNG, JPEG, WebP…). Black = full ink, white = no ink. Files never leave your computer.</span>
         </label>
+        <div class="presets">
+          <label class="row">Test chart
+            <select id="preset"></select>
+          </label>
+          <p id="preset-desc" class="hint"></p>
+          <button id="preset-load" type="button">Load chart (replaces masters)</button>
+        </div>
         <ol id="layers"></ol>
       </section>
     </aside>
@@ -129,6 +136,7 @@
   </template>
 
   <script src="engine.js"></script>
+  <script src="presets.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

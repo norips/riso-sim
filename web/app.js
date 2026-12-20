@@ -26,6 +26,7 @@ async function init() {
   worker.onmessage = onWorkerMessage;
   setupOptions();
   setupDrop();
+  setupPresets();
   setupToolbar();
   window.addEventListener("resize", debounce(() => state.zoom === "fit" && scheduleRender(0), 300));
 }
@@ -146,16 +147,61 @@ async function addFiles(fileList) {
         setStatus(`${f.name}: ${dpi} dpi from the file`);
       }
     }
-    const id = `m${nextLocalId}`;
-    worker.postMessage({ type: "add", id, master });
-    const used = new Set(state.layers.map(l => l.ink));
-    const ink = DEFAULT_INKS.find(i => !used.has(i)) || "Black";
-    state.layers.push({
-      key: nextLocalId++, master_id: id, thumb, name: f.name, width: master.width, height: master.height,
-      ink, density: 1, opacity: null, offset_x: 0, offset_y: 0, rotation: 0, angle: null,
-      invert: false, visible: true,
-    });
+    addMaster(master, thumb, f.name);
   }
+  renderLayerList();
+  scheduleRender(0);
+}
+
+function addMaster(master, thumb, name, ink) {
+  const id = `m${nextLocalId}`;
+  worker.postMessage({ type: "add", id, master });
+  const used = new Set(state.layers.map(l => l.ink));
+  ink = ink || DEFAULT_INKS.find(i => !used.has(i)) || "Black";
+  state.layers.push({
+    key: nextLocalId++, master_id: id, thumb, name, width: master.width, height: master.height,
+    ink, density: 1, opacity: null, offset_x: 0, offset_y: 0, rotation: 0, angle: null,
+    invert: false, visible: true,
+  });
+}
+
+function masterThumb(master) {
+  const k = Math.min(1, 160 / Math.max(master.width, master.height));
+  const tw = Math.max(1, Math.round(master.width * k)), th = Math.max(1, Math.round(master.height * k));
+  const small = RisoEngine.resizeMaster(master, tw, th);
+  const c = document.createElement("canvas");
+  c.width = small.width;
+  c.height = small.height;
+  const img = new ImageData(small.width, small.height);
+  for (let i = 0; i < small.data.length; i++) {
+    img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = small.data[i];
+    img.data[i * 4 + 3] = 255;
+  }
+  c.getContext("2d").putImageData(img, 0, 0);
+  return c.toDataURL();
+}
+
+function setupPresets() {
+  const sel = $("#preset");
+  for (const p of RisoPresets) sel.add(new Option(p.name, p.id));
+  const describe = () => {
+    const p = RisoPresets.find(x => x.id === sel.value);
+    $("#preset-desc").textContent = p ? `${p.description} Inks: ${p.inks.join(", ")}.` : "";
+  };
+  sel.addEventListener("change", describe);
+  describe();
+  $("#preset-load").addEventListener("click", () => loadPreset(sel.value));
+}
+
+/** Replace the current masters with a built-in test chart. */
+function loadPreset(id) {
+  const p = RisoPresets.find(x => x.id === id);
+  if (!p) return;
+  for (const l of state.layers) worker.postMessage({ type: "remove", id: l.master_id });
+  state.layers = [];
+  $("#dpi").value = 300; // charts are drawn at 300 dpi
+  readOptions();
+  p.masters().forEach(([name, master], i) => addMaster(master, masterThumb(master), `${p.name}: ${name}`, p.inks[i]));
   renderLayerList();
   scheduleRender(0);
 }
