@@ -14,13 +14,15 @@ const OPTION_KEYS = ["screen", "dpi", "lpi", "grain_size", "dot_gain", "ink_spre
 const STORAGE_KEY = "risosim.options.v1";
 
 const $ = (sel, el = document) => el.querySelector(sel);
-const state = { inks: [], layers: [], options: {}, zoom: "fit", renderSeq: 0, abort: null, objectUrl: null };
+const state = { inks: [], layers: [], options: {}, zoom: "fit" };
+const worker = new Worker("worker.js");
 let nextLocalId = 1;
 
 // --------------------------------------------------------------------- setup
 
 async function init() {
-  state.inks = await (await fetch("/api/inks")).json();
+  state.inks = await (await fetch("inks.json")).json();
+  worker.onmessage = onWorkerMessage;
   setupOptions();
   setupDrop();
   setupToolbar();
@@ -119,24 +121,52 @@ function setZoom(z) {
 // -------------------------------------------------------------------- layers
 
 async function addFiles(fileList) {
-  const files = [...fileList].filter(f => f.type.startsWith("image/") || /\.(tiff?|psd|bmp|webp)$/i.test(f.name));
+  const files = [...fileList].filter(f => f.type.startsWith("image/") || /\.(png|jpe?g|gif|bmp|webp|avif)$/i.test(f.name));
   for (const f of files) {
-    setStatus(`Uploading ${f.name}…`);
-    const body = new FormData();
-    body.append("file", f);
-    const res = await fetch("/api/masters", { method: "POST", body });
-    if (!res.ok) { setStatus(`${f.name}: ${await errorText(res)}`, true); continue; }
-    const info = await res.json();
+    setStatus(`Loading ${f.name}…`);
+    let master, thumb;
+    try {
+      ({ master, thumb } = await decodeMaster(f));
+    } catch (err) {
+      setStatus(`${f.name}: this browser can't read that file. Export the master as PNG or JPEG.`, true);
+      continue;
+    }
+    const id = `m${nextLocalId}`;
+    worker.postMessage({ type: "add", id, master });
     const used = new Set(state.layers.map(l => l.ink));
     const ink = DEFAULT_INKS.find(i => !used.has(i)) || "Black";
     state.layers.push({
-      key: nextLocalId++, master_id: info.id, name: f.name, width: info.width, height: info.height,
+      key: nextLocalId++, master_id: id, thumb, name: f.name, width: master.width, height: master.height,
       ink, density: 1, opacity: null, offset_x: 0, offset_y: 0, rotation: 0, angle: null,
       invert: false, visible: true,
     });
   }
   renderLayerList();
   scheduleRender(0);
+}
+
+/** Decode an image file in the browser into a greyscale master and a thumbnail. */
+async function decodeMaster(file) {
+  const bmp = await createImageBitmap(file);
+  const canvas = document.createElement("canvas");
+  canvas.width = bmp.width;
+  canvas.height = bmp.height;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(bmp, 0, 0);
+  const rgba = ctx.getImageData(0, 0, bmp.width, bmp.height).data;
+  const master = RisoEngine.rgbaToMaster(rgba, bmp.width, bmp.height);
+
+  const t = document.createElement("canvas");
+  const k = Math.min(1, 160 / Math.max(bmp.width, bmp.height));
+  t.width = Math.max(1, Math.round(bmp.width * k));
+  t.height = Math.max(1, Math.round(bmp.height * k));
+  const tctx = t.getContext("2d");
+  tctx.fillStyle = "#fff";
+  tctx.fillRect(0, 0, t.width, t.height);
+  tctx.filter = "grayscale(1)";
+  tctx.drawImage(bmp, 0, 0, t.width, t.height);
+  bmp.close();
+  return { master, thumb: t.toDataURL() };
 }
 
 function inkHex(name) {
@@ -158,7 +188,7 @@ function renderLayerList() {
     li.dataset.key = layer.key;
     li.classList.toggle("hidden-layer", !layer.visible);
     $(".num", li).textContent = idx + 1;
-    $(".thumb", li).src = `/api/masters/${layer.master_id}/thumb`;
+    $(".thumb", li).src = layer.thumb;
     $(".name", li).textContent = layer.name;
     $(".name", li).title = layer.name;
     $(".dims", li).textContent = `${layer.width}×${layer.height}px`;
@@ -196,7 +226,7 @@ function renderLayerList() {
     $(".vis", li).addEventListener("click", () => { layer.visible = !layer.visible; renderLayerList(); scheduleRender(); });
     $(".del", li).addEventListener("click", () => {
       state.layers.splice(idx, 1);
-      fetch(`/api/masters/${layer.master_id}`, { method: "DELETE" });
+      worker.postMessage({ type: "remove", id: layer.master_id });
       renderLayerList(); scheduleRender(0);
     });
 
@@ -242,64 +272,95 @@ function move(from, to) {
 
 // ------------------------------------------------------------------- render
 
-function payload(maxSize) {
+function job(maxSize) {
   return {
     layers: state.layers.map(l => ({
-      master_id: l.master_id, ink: l.ink, density: l.density, opacity: l.opacity,
+      master_id: l.master_id, ink: inkSpec(l), density: l.density, opacity: l.opacity,
       offset_x: l.offset_x, offset_y: l.offset_y, rotation: l.rotation, angle: l.angle,
       invert: l.invert, visible: l.visible,
     })),
     options: state.options,
-    max_size: maxSize,
-    format: "png",
+    maxSize,
   };
 }
 
+function inkSpec(layer) {
+  if (layer.ink.startsWith("#")) return { hex: layer.ink, opacity: 0.06 };
+  const ink = state.inks.find(i => i.name === layer.ink);
+  return { hex: ink.hex, opacity: ink.opacity };
+}
+
+// One render runs in the worker at a time. While it runs, only the newest
+// request is kept, so dragging a slider never builds up a backlog.
+const jobs = { seq: 0, busy: false, pending: null, waiters: new Map() };
+
+function runJob(maxSize) {
+  return new Promise((resolve, reject) => {
+    const seq = ++jobs.seq;
+    const req = { type: "render", seq, ...job(maxSize) };
+    jobs.waiters.set(seq, { resolve, reject, t0: performance.now() });
+    if (jobs.busy) {
+      if (jobs.pending) {
+        jobs.waiters.get(jobs.pending.seq)?.reject(new DOMException("superseded", "AbortError"));
+        jobs.waiters.delete(jobs.pending.seq);
+      }
+      jobs.pending = req;
+    } else {
+      jobs.busy = true;
+      worker.postMessage(req);
+    }
+  });
+}
+
+function onWorkerMessage(e) {
+  const msg = e.data;
+  const waiter = jobs.waiters.get(msg.seq);
+  jobs.waiters.delete(msg.seq);
+  if (jobs.pending) {
+    worker.postMessage(jobs.pending);
+    jobs.pending = null;
+  } else {
+    jobs.busy = false;
+  }
+  if (!waiter) return;
+  if (msg.type === "error") waiter.reject(new Error(msg.message));
+  else waiter.resolve({ ...msg, ms: performance.now() - waiter.t0 });
+}
+
 let renderTimer = null;
-function scheduleRender(delay = 250) {
+function scheduleRender(delay = 120) {
   clearTimeout(renderTimer);
   renderTimer = setTimeout(doRender, delay);
 }
 
+let previewSeq = 0;
 async function doRender() {
-  const img = $("#preview");
+  const canvas = $("#preview");
   if (!state.layers.length) {
-    img.hidden = true; $("#empty").hidden = false; setStatus("");
+    canvas.hidden = true; $("#empty").hidden = false; setStatus("");
     return;
   }
   const stage = $("#stage");
+  const dpr = window.devicePixelRatio || 1;
   const maxSize = state.zoom === "fit"
-    ? Math.round(Math.max(stage.clientWidth, stage.clientHeight) * Math.min(window.devicePixelRatio || 1, 2))
+    ? Math.round(Math.max(stage.clientWidth, stage.clientHeight) * Math.min(dpr, 2))
     : null;
-  state.abort?.abort();
-  const ctrl = new AbortController();
-  state.abort = ctrl;
-  const seq = ++state.renderSeq;
+  const mine = ++previewSeq;
   stage.classList.add("loading");
   setStatus("Printing…");
-  const t0 = performance.now();
   try {
-    const res = await fetch("/api/render", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload(maxSize)), signal: ctrl.signal,
-    });
-    if (!res.ok) throw new Error(await errorText(res));
-    const blob = await res.blob();
-    if (seq !== state.renderSeq) return;
-    if (state.objectUrl) URL.revokeObjectURL(state.objectUrl);
-    state.objectUrl = URL.createObjectURL(blob);
-    img.src = state.objectUrl;
-    img.hidden = false; $("#empty").hidden = true;
-    const dpr = window.devicePixelRatio || 1;
-    img.onload = () => {
-      if (state.zoom === "actual") img.style.width = `${img.naturalWidth / dpr}px`;
-      else img.style.width = "";
-    };
-    setStatus(`Rendered in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+    const r = await runJob(maxSize);
+    if (mine !== previewSeq) return;
+    canvas.width = r.width;
+    canvas.height = r.height;
+    canvas.getContext("2d").putImageData(new ImageData(r.data, r.width, r.height), 0, 0);
+    canvas.style.width = state.zoom === "actual" ? `${r.width / dpr}px` : "";
+    canvas.hidden = false; $("#empty").hidden = true;
+    setStatus(`Rendered in ${(r.ms / 1000).toFixed(1)} s`);
   } catch (err) {
     if (err.name !== "AbortError") setStatus(err.message, true);
   } finally {
-    if (seq === state.renderSeq) stage.classList.remove("loading");
+    if (mine === previewSeq) stage.classList.remove("loading");
   }
 }
 
@@ -308,11 +369,13 @@ async function download() {
   btn.disabled = true;
   setStatus("Rendering full size…");
   try {
-    const res = await fetch("/api/render", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload(null)),
-    });
-    if (!res.ok) throw new Error(await errorText(res));
-    const url = URL.createObjectURL(await res.blob());
+    const r = await runJob(null);
+    const c = document.createElement("canvas");
+    c.width = r.width;
+    c.height = r.height;
+    c.getContext("2d").putImageData(new ImageData(r.data, r.width, r.height), 0, 0);
+    const blob = await new Promise(res => c.toBlob(res, "image/png"));
+    const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
     a.download = "riso-print.png";
@@ -320,7 +383,7 @@ async function download() {
     setTimeout(() => URL.revokeObjectURL(url), 5000);
     setStatus("Downloaded");
   } catch (err) {
-    setStatus(err.message, true);
+    if (err.name !== "AbortError") setStatus(err.message, true);
   } finally {
     btn.disabled = !state.layers.length;
   }
@@ -332,15 +395,6 @@ function setStatus(msg, err = false) {
   const s = $("#status");
   s.textContent = msg;
   s.classList.toggle("err", err);
-}
-
-async function errorText(res) {
-  try {
-    const j = await res.json();
-    if (typeof j.detail === "string") return j.detail;
-    if (Array.isArray(j.detail)) return j.detail.map(d => `${d.loc.slice(1).join(".")}: ${d.msg}`).join("; ");
-    return JSON.stringify(j.detail);
-  } catch { return `${res.status} ${res.statusText}`; }
 }
 
 function debounce(fn, ms) {

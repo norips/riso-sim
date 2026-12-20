@@ -27,6 +27,8 @@ def test_index_and_static():
     c = client()
     assert "RisoSim" in c.get("/").text
     assert c.get("/static/app.js").status_code == 200
+    for f in ("app.js", "engine.js", "worker.js", "inks.json", "style.css"):
+        assert c.get(f"/{f}").status_code == 200, f
     assert c.get("/api/health").json()["status"] == "ok"
 
 

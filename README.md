@@ -1,6 +1,6 @@
 # RisoSim
 
-A risograph print simulator that runs as a small local web server. Photoshop
+A risograph print simulator that runs entirely in your browser. Photoshop
 has no proper way to preview a riso job, so RisoSim takes the files you would
 actually send to the duplicator, one **greyscale master per drum**, and shows
 you what the print will look like.
@@ -18,16 +18,31 @@ you what the print will look like.
 
 ## Run it
 
+Rendering happens in the browser (a Web Worker running `static/engine.js`),
+so your masters never leave your computer and the app works as a plain
+static site.
+
+### As a static site
+
+`src/risosim/static/` is the whole app: host that folder on any static host
+(GitHub Pages, Netlify, S3, an nginx folder…). The included
+`.github/workflows/pages.yml` publishes it to GitHub Pages on every push to
+`main`; enable it once under *Settings > Pages > Source: GitHub Actions*.
+
+### Locally with pixi
+
 RisoSim is managed with [pixi](https://pixi.sh) and supports **Windows (win-64)
 and Linux (linux-64)**.
 
 ```sh
 # install pixi once: https://pixi.sh/latest/#installation
-pixi run start
+pixi run start     # FastAPI server: the UI plus the render API
+pixi run static    # only the static files, exactly like a static host
 ```
 
 Then open http://127.0.0.1:8000. Use `pixi run dev` for auto-reload while
-working on the code, and `pixi run test` to run the tests.
+working on the code, and `pixi run test` to run the Python and JavaScript
+tests.
 
 To reach it from other machines on your network:
 
@@ -45,7 +60,13 @@ masters for RisoSim. See [photoshop-plugin/README.md](photoshop-plugin/README.md
 
 ## How the simulation works
 
-Each master is processed in print order (see `src/risosim/engine.py`):
+The same model is implemented twice: `src/risosim/static/engine.js` for the
+browser and `src/risosim/engine.py` for the server API. They give matching
+results (same tone and colour, different random grain); keep them in sync
+when changing the model. The ink list lives in `static/inks.json` and is
+shared by both.
+
+Each master is processed in print order:
 
 1. **Misregistration**: the master is offset and rotated by the per-drum
    offset plus an optional random jitter.
@@ -60,7 +81,10 @@ Each master is processed in print order (see `src/risosim/engine.py`):
    on the paper, then its opacity partly covers it. This is why a light ink
    printed last over a dark one still shows a little.
 
-## API
+## Server API
+
+`pixi run start` also exposes a render API, useful for scripts and plugins
+that want to render without a browser. The web UI itself does not use it.
 
 | Method | Path | What it does |
 | --- | --- | --- |

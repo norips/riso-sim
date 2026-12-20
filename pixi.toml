@@ -15,14 +15,18 @@ python-multipart = ">=0.0.9"
 
 [tasks]
 start = { cmd = "python -m risosim", cwd = "src", description = "Run the web server (default http://127.0.0.1:8000)" }
+static = { cmd = "python -m http.server 8000 --bind 127.0.0.1 --directory src/risosim/static", description = "Serve only the static site (no Python rendering), like GitHub Pages would" }
 dev = { cmd = "python -m risosim --reload", cwd = "src", description = "Run the web server with auto-reload" }
 
 [feature.test.dependencies]
 pytest = ">=8"
 httpx = ">=0.27"
+nodejs = ">=20"
 
 [feature.test.tasks]
-test = { cmd = "pytest -q", description = "Run the test suite" }
+test-py = { cmd = "pytest -q", description = "Run the Python tests" }
+test-js = { cmd = "node --test tests/js/engine.test.cjs", description = "Run the browser renderer tests" }
+test = { depends-on = ["test-py", "test-js"], description = "Run all tests" }
 
 [environments]
 default = { features = ["test"], solve-group = "default" }
