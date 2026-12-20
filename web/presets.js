@@ -88,6 +88,37 @@
       ],
     },
     {
+      id: "mix5",
+      name: "Mix sheet 5 × 5: 2 inks",
+      description: "Two-ink mixing sheet in 25% steps: ink 1 builds down the rows, ink 2 across the columns, from 0% to 100%, so every cell is one overprint.",
+      inks: ["Aqua", "Yellow"],
+      // The pairs on a classic riso two-colour mix sheet; picking one sets the inks.
+      pairs: [
+        ["Aqua", "Yellow"], ["Blue", "Yellow"], ["Aqua", "Fluorescent Pink"], ["Blue", "Fluorescent Pink"],
+        ["Aqua", "Bright Red"], ["Blue", "Bright Red"], ["Fluorescent Pink", "Yellow"], ["Bright Red", "Yellow"],
+      ],
+      masters: () => {
+        const S = [0, 25, 50, 75, 100], x0 = 230, y0 = 170, cell = 220, gap = 14, pitch = cell + gap;
+        const w = x0 + 5 * pitch + 60, h = y0 + 5 * pitch + 60;
+        return [
+          ["Rows 0→100%", sheet(w, h, ctx => {
+            S.forEach((p, r) => {
+              ctx.fillStyle = grey(p);
+              for (let c = 0; c < 5; c++) ctx.fillRect(x0 + c * pitch, y0 + r * pitch, cell, cell);
+              label(ctx, `${p}%`, x0 - 30, y0 + r * pitch + cell / 2, 40, "right");
+            });
+          })],
+          ["Columns 0→100%", sheet(w, h, ctx => {
+            S.forEach((p, c) => {
+              ctx.fillStyle = grey(p);
+              for (let r = 0; r < 5; r++) ctx.fillRect(x0 + c * pitch, y0 + r * pitch, cell, cell);
+              label(ctx, `${p}%`, x0 + c * pitch + cell / 2, y0 - 55, 40);
+            });
+          })],
+        ];
+      },
+    },
+    {
       id: "tints",
       name: "Tint steps",
       description: "One ink in ten flat swatches from 100% to 10%, plus a smooth gradient underneath.",
