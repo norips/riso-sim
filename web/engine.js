@@ -15,17 +15,20 @@
   const DEFAULT_ANGLES = [15, 75, 0, 45, 30, 60];
 
   const DEFAULT_OPTIONS = {
-    paper: "#F6F3EC",
+    paper: "#EEEBDF",
     screen: "grain",
     dpi: 300,
     lpi: 65,
-    grain_size: 1,
-    dot_gain: 0.35,
+    grain_size: 0.2,
+    dot_gain: 1, // strength of the calibrated riso tone curve (0 = linear)
+    scatter: 4, // Yule-Nielsen n: light scattering in the paper saturates tints (1 = none)
     ink_spread: 0.6,
     unevenness: 0.02,
+    mottle: 0.03, // fine ink-film variation (visible even in solids)
+    clumping: 0.05, // soft mid-tone mottle from grain dots clumping
     banding: 0.005,
-    speckle: 0.01,
-    paper_texture: 0.02,
+    speckle: 0,
+    paper_texture: 0.04,
     misregistration: 0,
     seed: 1,
     scale: 1,
@@ -77,9 +80,27 @@
     return h >>> 0;
   }
 
+  // 64k standard-normal samples (inverse CDF on a regular grid, then shuffled)
+  const GAUSS = (() => {
+    const n = 65536, t = new Float32Array(n);
+    const inv = p => { // Acklam's rational approximation of the normal quantile
+      const a = [-39.69683028665376, 220.9460984245205, -275.9285104469687, 138.357751867269, -30.66479806614716, 2.506628277459239];
+      const b = [-54.47609879822406, 161.5858368580409, -155.6989798598866, 66.80131188771972, -13.28068155288572];
+      const c = [-0.007784894002430293, -0.3223964580411365, -2.400758277161838, -2.549732539343734, 4.374664141464968, 2.938163982698783];
+      const d = [0.007784695709041462, 0.3224671290700398, 2.445134137142996, 3.754408661907416];
+      if (p < 0.02425) { const q = Math.sqrt(-2 * Math.log(p)); return (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1); }
+      if (p > 1 - 0.02425) { const q = Math.sqrt(-2 * Math.log(1 - p)); return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1); }
+      const q = p - 0.5, r = q * q;
+      return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
+    };
+    for (let i = 0; i < n; i++) t[i] = inv((i + 0.5) / n);
+    let s = 0x9e3779b9;
+    for (let i = n - 1; i > 0; i--) { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; const j = s % (i + 1); const x = t[i]; t[i] = t[j]; t[j] = x; }
+    return t;
+  })();
+
   function makeRng(seed) {
     let a = seed >>> 0;
-    let spare = null;
     const next = () => {
       a = (a + 0x6d2b79f5) >>> 0;
       let t = a;
@@ -87,15 +108,8 @@
       t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
-    const normal = () => {
-      if (spare !== null) { const s = spare; spare = null; return s; }
-      let u = 0;
-      while (u === 0) u = next();
-      const v = next();
-      const r = Math.sqrt(-2 * Math.log(u));
-      spare = r * Math.sin(2 * Math.PI * v);
-      return r * Math.cos(2 * Math.PI * v);
-    };
+    // table lookup: much faster than Box-Muller and plenty for textures
+    const normal = () => GAUSS[(next() * GAUSS.length) | 0];
     return { random: next, normal };
   }
 
@@ -385,6 +399,55 @@
     return toUniform(n);
   }
 
+  // ------------------------------------------------------------ tone curve
+
+  // Riso tone response, measured on a RISOTTO test print (Medium Blue on
+  // Context Natural, RISO "screen 106") against its greyscale file: master
+  // coverage -> printed ink area. Light tints hold a minimum dot (10% and 20%
+  // print about the same), mid-tones print lighter than nominal, shadows
+  // fill in. Fitted with the default press settings below.
+  const TONE_KNOTS = [
+    [0, 0], [0.05, 0.05], [0.1, 0.077], [0.2, 0.08], [0.3, 0.131], [0.4, 0.207],
+    [0.5, 0.34], [0.6, 0.465], [0.7, 0.677], [0.8, 0.836], [0.9, 0.949], [1, 1],
+  ];
+
+  /** Monotone cubic (Fritsch-Carlson) interpolation through the knots. */
+  function monotoneCurve(knots) {
+    const n = knots.length, x = knots.map(k => k[0]), y = knots.map(k => k[1]);
+    const d = [], m = new Array(n);
+    for (let i = 0; i < n - 1; i++) d.push((y[i + 1] - y[i]) / (x[i + 1] - x[i]));
+    m[0] = d[0]; m[n - 1] = d[n - 2];
+    for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2;
+    for (let i = 0; i < n - 1; i++) {
+      if (d[i] === 0) { m[i] = m[i + 1] = 0; continue; }
+      const a = m[i] / d[i], b = m[i + 1] / d[i], s = a * a + b * b;
+      if (s > 9) { const t = 3 / Math.sqrt(s); m[i] = t * a * d[i]; m[i + 1] = t * b * d[i]; }
+    }
+    return v => {
+      let i = 0;
+      while (i < n - 2 && v > x[i + 1]) i++;
+      const hgt = x[i + 1] - x[i], t = (v - x[i]) / hgt, t2 = t * t, t3 = t2 * t;
+      return (2 * t3 - 3 * t2 + 1) * y[i] + (t3 - 2 * t2 + t) * hgt * m[i]
+        + (-2 * t3 + 3 * t2) * y[i + 1] + (t3 - t2) * hgt * m[i + 1];
+    };
+  }
+  const toneCurve = monotoneCurve(TONE_KNOTS);
+  const TONE_CACHE = new Map();
+  /** Lookup table for the tone curve at a given strength (0 = linear, 1 = measured). */
+  function toneLut(strength, knots) {
+    const key = knots ? `${strength}:${JSON.stringify(knots)}` : strength;
+    if (TONE_CACHE.has(key)) return TONE_CACHE.get(key);
+    const curve = knots ? monotoneCurve(knots) : toneCurve; // custom knots: for calibration
+    const lut = new Float32Array(1025);
+    for (let i = 0; i <= 1024; i++) {
+      const c = i / 1024;
+      lut[i] = Math.min(1, Math.max(0, c + strength * (curve(c) - c)));
+    }
+    if (TONE_CACHE.size > 16) TONE_CACHE.clear();
+    TONE_CACHE.set(key, lut);
+    return lut;
+  }
+
   // ------------------------------------------------------------------ render
 
   /**
@@ -412,7 +475,7 @@
       const f1 = smoothNoise(rngPaper, h, w, 1.5 * px);
       const f2 = smoothNoise(rngPaper, h, w, 12 * px);
       for (let i = 0; i < n; i++) {
-        const k = 1 - opt.paper_texture * 0.5 * (1 + Math.tanh(0.6 * f1[i] + 0.4 * f2[i]));
+        const k = 1 - opt.paper_texture * 0.5 * Math.tanh(0.6 * f1[i] + 0.4 * f2[i]); // zero mean: keeps the paper colour
         R[i] *= k; G[i] *= k; B[i] *= k;
       }
     }
@@ -433,35 +496,43 @@
       );
 
       if (opt.dot_gain) {
-        // Riso shadows fill in much more than highlights: the gain peaks
-        // around 65% and is mild below 40% (calibrated on a real print).
-        const g = opt.dot_gain * 27 / 8;
-        for (let i = 0; i < n; i++) { const c = cov[i]; cov[i] = Math.min(1, Math.max(0, c + g * c * c * (1 - c))); }
+        const lut = toneLut(opt.dot_gain, opt.tone_knots);
+        for (let i = 0; i < n; i++) {
+          const p = Math.min(1, Math.max(0, cov[i])) * 1024, b = Math.min(1023, p | 0);
+          cov[i] = lut[b] + (lut[b + 1] - lut[b]) * (p - b);
+        }
       }
 
       const mode = layer.screen || opt.screen;
       const cell = opt.dpi * scale / Math.max(opt.lpi, 1);
       const dot = opt.grain_size * px; // stochastic dot size in output pixels
+      let dotScale = 0; // > 0 when the ink is drawn as visible dots (blur radius of one dot)
       if (mode === "grain" && dot >= 1) {
         const thr = fmThreshold(rng, h, w, dot);
         for (let i = 0; i < n; i++) cov[i] = cov[i] > thr[i] ? 1 : 0;
+        dotScale = Math.max(1, dot);
       } else if (mode === "grain") {
         // Dots smaller than a pixel: each pixel averages ~1/dot² dots, so
         // show the mean tone plus the residual graininess instead of
         // full-contrast per-pixel noise. The screen is blue-noise-like, so
         // it averages out faster than white noise would (dot^1.5, not dot);
         // this matches a real print photographed at ~50 dpi.
+        // The dots also clump a little, which shows as a soft mottle in
+        // mid-tones (strongest at 50%, absent in solids and bare paper).
         const z = fmThreshold(rng, h, w, 0.6);
+        const clump = smoothNoise(rng, h, w, 2.5 * px);
         const k = Math.pow(dot, 1.5) * 3.4641; // uniform 0..1 -> unit std
+        const kc = opt.clumping;
         for (let i = 0; i < n; i++) {
-          const c = cov[i];
-          cov[i] = Math.min(1, Math.max(0, c + (z[i] - 0.5) * k * Math.sqrt(c * (1 - c))));
+          const c = cov[i], s = Math.sqrt(c * (1 - c));
+          cov[i] = Math.min(1, Math.max(0, c + ((z[i] - 0.5) * k + clump[i] * kc) * s));
         }
       } else if ((mode === "dots" || mode === "lines") && cell >= 4) {
         const angle = layer.angle != null ? layer.angle : DEFAULT_ANGLES[idx % DEFAULT_ANGLES.length];
         const thr = amThreshold(h, w, cell, angle, mode);
         const soft = 1 / cell;
         for (let i = 0; i < n; i++) cov[i] = Math.min(1, Math.max(0, (cov[i] - thr[i]) / soft + 0.5));
+        dotScale = cell / 2;
       }
 
       if (opt.ink_spread > 0) cov = gaussianBlur(cov, w, h, opt.ink_spread * px);
@@ -471,6 +542,10 @@
       if (opt.unevenness > 0) {
         const blot = smoothNoise(rng, h, w, 120 * px);
         for (let i = 0; i < n; i++) dens[i] *= 1 + opt.unevenness * 0.5 * blot[i];
+      }
+      if (opt.mottle > 0) {
+        const mot = smoothNoise(rng, h, w, 1.5 * px);
+        for (let i = 0; i < n; i++) dens[i] *= 1 + opt.mottle * mot[i];
       }
       if (opt.banding > 0) {
         const bands = smoothNoise(rng, h, 4, 18 * px);
@@ -491,15 +566,43 @@
       }
 
       const ink = hexToLinear(layer.ink.hex);
+      // Yule-Nielsen: light enters the paper next to a dot and leaves under
+      // it, so a tint absorbs more than its area alone suggests. With
+      // under-colour U and ink transmittance T: U * ((1 - a) + a * T^(1/n))^n.
+      const nYN = Math.max(1, Number(opt.scatter) || 1);
+      const inkN = ink.map(t => Math.pow(t, 1 / nYN));
+      const ynPow = nYN === 4 ? v => { const s = v * v; return s * s; }
+        : nYN === 2 ? v => v * v : nYN === 1 ? v => v : v => Math.pow(v, nYN);
       const opacity = layer.opacity == null ? (layer.ink.opacity == null ? 0.06 : layer.ink.opacity)
         : Math.min(1, Math.max(0, layer.opacity));
-      for (let i = 0; i < n; i++) {
-        const a = Math.min(1, Math.max(0, cov[i] * dens[i]));
-        if (a === 0) continue;
-        const ao = a * opacity;
-        let m = R[i] * (1 - a + a * ink[0]); R[i] = m + (ink[0] - m) * ao;
-        m = G[i] * (1 - a + a * ink[1]); G[i] = m + (ink[1] - m) * ao;
-        m = B[i] * (1 - a + a * ink[2]); B[i] = m + (ink[2] - m) * ao;
+      const A = new Float32Array(n);
+      for (let i = 0; i < n; i++) A[i] = Math.min(1, Math.max(0, cov[i] * dens[i]));
+      if (dotScale > 0 && nYN > 1) {
+        // Visible dots: scattering happens around each dot, so the dots get
+        // the transmittance that makes their neighbourhood average match
+        // the Yule-Nielsen tint (same look as a smooth preview, just dotted).
+        const Abar = gaussianBlur(A, w, h, dotScale);
+        for (let i = 0; i < n; i++) {
+          const a = A[i];
+          if (a === 0) continue;
+          const ab = Math.max(1e-3, Math.min(1, Abar[i]));
+          const ao = a * opacity;
+          for (let ch = 0; ch < 3; ch++) {
+            const C = ch === 0 ? R : ch === 1 ? G : B;
+            const tEff = Math.max(0, (Math.pow(1 - ab + ab * inkN[ch], nYN) - (1 - ab)) / ab);
+            const m = C[i] * (1 - a + a * tEff);
+            C[i] = m + (ink[ch] - m) * ao;
+          }
+        }
+      } else {
+        for (let i = 0; i < n; i++) {
+          const a = A[i];
+          if (a === 0) continue;
+          const ao = a * opacity;
+          let m = R[i] * ynPow(1 - a + a * inkN[0]); R[i] = m + (ink[0] - m) * ao;
+          m = G[i] * ynPow(1 - a + a * inkN[1]); G[i] = m + (ink[1] - m) * ao;
+          m = B[i] * ynPow(1 - a + a * inkN[2]); B[i] = m + (ink[2] - m) * ao;
+        }
       }
     });
 

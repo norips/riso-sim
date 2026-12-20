@@ -3,15 +3,15 @@
 const DEFAULT_INKS = ["Fluorescent Pink", "Blue", "Yellow", "Black", "Green", "Orange"];
 const PAPERS = [
   ["White", "#FAFAF7"],
-  ["Natural", "#F6F3EC"],
+  ["Natural", "#EEEBDF"],
   ["Cream", "#F3EBD6"],
   ["Recycled", "#E9E5DA"],
   ["Kraft", "#C9A77C"],
   ["Black", "#26262A"],
 ];
-const OPTION_KEYS = ["screen", "dpi", "lpi", "grain_size", "dot_gain", "ink_spread", "unevenness",
+const OPTION_KEYS = ["screen", "dpi", "lpi", "grain_size", "dot_gain", "scatter", "ink_spread", "mottle", "clumping", "unevenness",
   "banding", "speckle", "paper_texture", "misregistration", "seed"];
-const STORAGE_KEY = "risosim.options.v2"; // v2: defaults recalibrated on a real print
+const STORAGE_KEY = "risosim.options.v3"; // bumped whenever defaults are recalibrated
 const PREVIEW_KEY = "risosim.preview.v1";
 
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -26,6 +26,7 @@ async function init() {
   worker.onmessage = onWorkerMessage;
   setupOptions();
   setupDrop();
+  setupPresets();
   setupToolbar();
   window.addEventListener("resize", debounce(() => state.zoom === "fit" && scheduleRender(0), 300));
 }
@@ -36,7 +37,7 @@ function defaults() {
     const el = document.getElementById(k);
     d[k] = el.tagName === "SELECT" ? (el.querySelector("option[selected]") || el.options[0]).value : el.defaultValue;
   }
-  d.paper = "#F6F3EC";
+  d.paper = "#EEEBDF";
   return d;
 }
 
@@ -109,6 +110,7 @@ function setupToolbar() {
     readOptions(); scheduleRender();
   });
   $("#download").addEventListener("click", download);
+  $("#download-masters").addEventListener("click", downloadAll);
   const ps = $("#preview-size");
   const saved = localStorage.getItem(PREVIEW_KEY);
   if (saved && [...ps.options].some(o => o.value === saved)) ps.value = saved;
@@ -146,16 +148,71 @@ async function addFiles(fileList) {
         setStatus(`${f.name}: ${dpi} dpi from the file`);
       }
     }
-    const id = `m${nextLocalId}`;
-    worker.postMessage({ type: "add", id, master });
-    const used = new Set(state.layers.map(l => l.ink));
-    const ink = DEFAULT_INKS.find(i => !used.has(i)) || "Black";
-    state.layers.push({
-      key: nextLocalId++, master_id: id, thumb, name: f.name, width: master.width, height: master.height,
-      ink, density: 1, opacity: null, offset_x: 0, offset_y: 0, rotation: 0, angle: null,
-      invert: false, visible: true,
-    });
+    addMaster(master, thumb, f.name);
   }
+  renderLayerList();
+  scheduleRender(0);
+}
+
+function addMaster(master, thumb, name, ink) {
+  const id = `m${nextLocalId}`;
+  worker.postMessage({ type: "add", id, master });
+  const used = new Set(state.layers.map(l => l.ink));
+  ink = ink || DEFAULT_INKS.find(i => !used.has(i)) || "Black";
+  state.layers.push({
+    key: nextLocalId++, master_id: id, master, thumb, name, width: master.width, height: master.height,
+    ink, density: 1, opacity: null, offset_x: 0, offset_y: 0, rotation: 0, angle: null,
+    invert: false, visible: true,
+  });
+}
+
+function masterThumb(master) {
+  const k = Math.min(1, 160 / Math.max(master.width, master.height));
+  const tw = Math.max(1, Math.round(master.width * k)), th = Math.max(1, Math.round(master.height * k));
+  const small = RisoEngine.resizeMaster(master, tw, th);
+  const c = document.createElement("canvas");
+  c.width = small.width;
+  c.height = small.height;
+  const img = new ImageData(small.width, small.height);
+  for (let i = 0; i < small.data.length; i++) {
+    img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = small.data[i];
+    img.data[i * 4 + 3] = 255;
+  }
+  c.getContext("2d").putImageData(img, 0, 0);
+  return c.toDataURL();
+}
+
+function setupPresets() {
+  const sel = $("#preset");
+  for (const p of RisoPresets) sel.add(new Option(p.name, p.id));
+  const pair = $("#pair");
+  const describe = () => {
+    const p = RisoPresets.find(x => x.id === sel.value);
+    $("#pair-row").hidden = !p?.pairs;
+    if (p?.pairs && pair.dataset.preset !== p.id) {
+      pair.innerHTML = "";
+      // the chart's own suggested inks come first, then the classic pairs
+      const list = [p.inks, ...p.pairs.filter(x => x.join() !== p.inks.join())];
+      list.forEach(inks => pair.add(new Option(inks.join(" + "), inks.join("|"))));
+      pair.dataset.preset = p.id;
+    }
+    $("#preset-desc").textContent = p ? `${p.description}${p.pairs ? "" : ` Inks: ${p.inks.join(", ")}.`}` : "";
+  };
+  sel.addEventListener("change", describe);
+  describe();
+  $("#preset-load").addEventListener("click", () => loadPreset(sel.value, $("#pair-row").hidden ? null : pair.value.split("|")));
+}
+
+/** Replace the current masters with a built-in test chart. */
+function loadPreset(id, inkPair = null) {
+  const p = RisoPresets.find(x => x.id === id);
+  if (!p) return;
+  const inks = inkPair || p.inks;
+  for (const l of state.layers) worker.postMessage({ type: "remove", id: l.master_id });
+  state.layers = [];
+  $("#dpi").value = 300; // charts are drawn at 300 dpi
+  readOptions();
+  p.masters().forEach(([name, master], i) => addMaster(master, masterThumb(master), `${p.name}: ${name}`, inks[i]));
   renderLayerList();
   scheduleRender(0);
 }
@@ -270,6 +327,7 @@ function renderLayerList() {
     $(".down", li).disabled = idx === state.layers.length - 1;
     $(".up", li).addEventListener("click", () => move(idx, idx - 1));
     $(".down", li).addEventListener("click", () => move(idx, idx + 1));
+    $(".save", li).addEventListener("click", () => saveBlob(masterPng(layer), masterFileName(layer, idx)));
     $(".vis", li).addEventListener("click", () => { layer.visible = !layer.visible; renderLayerList(); scheduleRender(); });
     $(".del", li).addEventListener("click", () => {
       state.layers.splice(idx, 1);
@@ -301,6 +359,7 @@ function renderLayerList() {
     list.appendChild(li);
   });
   $("#download").disabled = !state.layers.length;
+  $("#download-masters").disabled = !state.layers.length;
 }
 
 function bindRange(li, sel, obj, key) {
@@ -431,29 +490,177 @@ async function doRender(draft) {
 }
 let shownSeq = 0;
 
+/** Full-resolution render of the current print as a PNG blob. */
+async function previewPng() {
+  const r = await runJob(null);
+  const c = document.createElement("canvas");
+  c.width = r.width;
+  c.height = r.height;
+  c.getContext("2d").putImageData(new ImageData(r.data, r.width, r.height), 0, 0);
+  const blob = await new Promise(res => c.toBlob(res, "image/png"));
+  return withDpi(new Uint8Array(await blob.arrayBuffer()), state.options.dpi);
+}
+
 async function download() {
   const btn = $("#download");
   btn.disabled = true;
   setStatus("Rendering full size…");
   try {
-    const r = await runJob(null);
-    const c = document.createElement("canvas");
-    c.width = r.width;
-    c.height = r.height;
-    c.getContext("2d").putImageData(new ImageData(r.data, r.width, r.height), 0, 0);
-    const blob = await new Promise(res => c.toBlob(res, "image/png"));
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "riso-print.png";
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    saveBlob(await previewPng(), "riso-print.png");
     setStatus("Downloaded");
   } catch (err) {
     if (err.name !== "AbortError") setStatus(err.message, true);
   } finally {
     btn.disabled = !state.layers.length;
   }
+}
+
+/** Every master (greyscale, named by print order and ink) plus the preview, in one zip. */
+async function downloadAll() {
+  const btn = $("#download-masters");
+  btn.disabled = true;
+  setStatus("Packing masters…");
+  try {
+    const files = [];
+    for (const [idx, layer] of state.layers.entries()) {
+      files.push([masterFileName(layer, idx), await masterPng(layer)]);
+    }
+    setStatus("Rendering full-size preview…");
+    files.push(["preview.png", await previewPng()]);
+    saveBlob(zip(files), "riso-masters.zip");
+    setStatus(`Downloaded ${state.layers.length} master${state.layers.length > 1 ? "s" : ""} + preview`);
+  } catch (err) {
+    if (err.name !== "AbortError") setStatus(err.message, true);
+  } finally {
+    btn.disabled = !state.layers.length;
+  }
+}
+
+/** "1-medium-blue.png": print order first so the files sort in drum order. */
+function masterFileName(layer, idx) {
+  const ink = layer.ink.startsWith("#") ? `ink-${layer.ink.slice(1)}` : layer.ink;
+  const slug = ink.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return `${idx + 1}-${slug || "ink"}.png`;
+}
+
+/** The master exactly as it goes to the drum: 8-bit greyscale PNG, black = ink, tagged with the print dpi. */
+async function masterPng(layer) {
+  const { width, height, data } = layer.master;
+  const raw = new Uint8Array((width + 1) * height); // filter byte 0 + row
+  for (let y = 0; y < height; y++) {
+    const row = data.subarray(y * width, (y + 1) * width);
+    const o = y * (width + 1) + 1;
+    if (layer.invert) for (let x = 0; x < width; x++) raw[o + x] = 255 - row[x];
+    else raw.set(row, o);
+  }
+  const idat = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer());
+  const ihdr = new Uint8Array(13);
+  const v = new DataView(ihdr.buffer);
+  v.setUint32(0, width);
+  v.setUint32(4, height);
+  ihdr[8] = 8; // bit depth; colour type 0 = greyscale
+  return new Blob([PNG_SIGNATURE, pngChunk("IHDR", ihdr), physChunk(state.options.dpi), pngChunk("IDAT", idat), pngChunk("IEND", new Uint8Array(0))],
+    { type: "image/png" });
+}
+
+const PNG_SIGNATURE = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+
+function pngChunk(type, body) {
+  const out = new Uint8Array(12 + body.length);
+  const v = new DataView(out.buffer);
+  v.setUint32(0, body.length);
+  for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i);
+  out.set(body, 8);
+  v.setUint32(8 + body.length, crc32(out.subarray(4, 8 + body.length)));
+  return out;
+}
+
+function physChunk(dpi) {
+  const body = new Uint8Array(9);
+  const ppm = Math.round((dpi || 300) / 0.0254);
+  new DataView(body.buffer).setUint32(0, ppm);
+  new DataView(body.buffer).setUint32(4, ppm);
+  body[8] = 1; // unit: metre
+  return pngChunk("pHYs", body);
+}
+
+/** Insert a pHYs chunk right after IHDR of a browser-made PNG so it opens at print size. */
+function withDpi(png, dpi) {
+  const at = 8 + 25; // signature + IHDR chunk
+  return new Blob([png.subarray(0, at), physChunk(dpi), png.subarray(at)], { type: "image/png" });
+}
+
+let CRC_TABLE = null;
+function crc32(bytes, crc = 0) {
+  if (!CRC_TABLE) {
+    CRC_TABLE = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+      CRC_TABLE[n] = c >>> 0;
+    }
+  }
+  crc = ~crc >>> 0;
+  for (let i = 0; i < bytes.length; i++) crc = CRC_TABLE[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+  return ~crc >>> 0;
+}
+
+/** Minimal uncompressed ("stored") zip; PNGs are already compressed. */
+function zip(files) {
+  return (async () => {
+    const parts = [], central = [];
+    let offset = 0;
+    for (const [name, blob] of files) {
+      const data = new Uint8Array(await blob.arrayBuffer());
+      const fname = new TextEncoder().encode(name);
+      const crc = crc32(data);
+      const local = new Uint8Array(30 + fname.length);
+      const lv = new DataView(local.buffer);
+      lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 20, true);
+      lv.setUint16(6, 0x0800, true); // UTF-8 names
+      lv.setUint16(12, 0x21, true); // date 1980-01-01
+      lv.setUint32(14, crc, true);
+      lv.setUint32(18, data.length, true);
+      lv.setUint32(22, data.length, true);
+      lv.setUint16(26, fname.length, true);
+      local.set(fname, 30);
+      const dir = new Uint8Array(46 + fname.length);
+      const dv = new DataView(dir.buffer);
+      dv.setUint32(0, 0x02014b50, true);
+      dv.setUint16(4, 20, true);
+      dv.setUint16(6, 20, true);
+      dv.setUint16(8, 0x0800, true);
+      dv.setUint16(14, 0x21, true);
+      dv.setUint32(16, crc, true);
+      dv.setUint32(20, data.length, true);
+      dv.setUint32(24, data.length, true);
+      dv.setUint16(28, fname.length, true);
+      dv.setUint32(42, offset, true);
+      dir.set(fname, 46);
+      parts.push(local, data);
+      central.push(dir);
+      offset += local.length + data.length;
+    }
+    const size = central.reduce((n, d) => n + d.length, 0);
+    const end = new Uint8Array(22);
+    const ev = new DataView(end.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(8, files.length, true);
+    ev.setUint16(10, files.length, true);
+    ev.setUint32(12, size, true);
+    ev.setUint32(16, offset, true);
+    return new Blob([...parts, ...central, end], { type: "application/zip" });
+  })();
+}
+
+async function saveBlob(blob, name) {
+  const url = URL.createObjectURL(await blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
 // -------------------------------------------------------------------- utils
