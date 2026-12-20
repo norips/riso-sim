@@ -46,6 +46,17 @@ pixi run test                       # renderer tests
 
 You can also just open `web/` with any static file server.
 
+## Calibration
+
+The default press settings are tuned against a photographed RISOTTO test
+print (Medium Blue on Context Natural, RISO "screen 106"). The tuning covers
+grain strength, ink mottling, banding, and the dot gain curve: shadows fill in
+much more than highlights. Grain, paper texture and speckle are drawn at their
+physical size from **Master DPI**, which is read from PNG/JPEG files when they
+record it. When a preview is smaller than the printer's dots, those textures
+average out the way they do to the eye, instead of showing as harsh
+pixel noise.
+
 ## How the simulation works
 
 The renderer is `web/engine.js` (no dependencies; it also runs in Node for the

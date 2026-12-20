@@ -11,7 +11,7 @@ const PAPERS = [
 ];
 const OPTION_KEYS = ["screen", "dpi", "lpi", "grain_size", "dot_gain", "ink_spread", "unevenness",
   "banding", "speckle", "paper_texture", "misregistration", "seed"];
-const STORAGE_KEY = "risosim.options.v1";
+const STORAGE_KEY = "risosim.options.v2"; // v2: defaults recalibrated on a real print
 const PREVIEW_KEY = "risosim.preview.v1";
 
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -49,7 +49,7 @@ function setupOptions() {
     const el = document.getElementById(k);
     el.value = opts[k];
     if (el.value === "" || (el.tagName === "SELECT" && el.selectedIndex < 0)) el.value = defaults()[k];
-    el.addEventListener("input", () => { readOptions(); scheduleRender(); });
+    el.addEventListener("input", () => { readOptions(); scheduleRender(); if (k === "dpi") renderLayerList(); });
   }
   const paperEl = $("#paper");
   paperEl.value = opts.paper.toLowerCase();
@@ -136,6 +136,16 @@ async function addFiles(fileList) {
       setStatus(`${f.name}: this browser can't read that file. Export the master as PNG or JPEG.`, true);
       continue;
     }
+    // The first master sets the print resolution when its file records one,
+    // so grain and texture are drawn at their real physical size.
+    if (!state.layers.length) {
+      const dpi = readDpi(new Uint8Array(await f.slice(0, 65536).arrayBuffer()));
+      if (dpi) {
+        $("#dpi").value = dpi;
+        readOptions();
+        setStatus(`${f.name}: ${dpi} dpi from the file`);
+      }
+    }
     const id = `m${nextLocalId}`;
     worker.postMessage({ type: "add", id, master });
     const used = new Set(state.layers.map(l => l.ink));
@@ -148,6 +158,35 @@ async function addFiles(fileList) {
   }
   renderLayerList();
   scheduleRender(0);
+}
+
+/** Resolution stored in a PNG (pHYs) or JPEG (JFIF) header, or null. */
+function readDpi(b) {
+  const u32 = i => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) {
+    for (let i = 8; i + 8 <= b.length;) {
+      const len = u32(i), type = String.fromCharCode(b[i + 4], b[i + 5], b[i + 6], b[i + 7]);
+      if (type === "pHYs" && i + 17 <= b.length && b[i + 16] === 1) {
+        const dpi = Math.round(u32(i + 8) * 0.0254); // pixels per metre -> per inch
+        return dpi >= 50 && dpi <= 2400 ? dpi : null;
+      }
+      if (type === "IDAT") break;
+      i += 12 + len;
+    }
+  } else if (b[0] === 0xff && b[1] === 0xd8) {
+    for (let i = 2; i + 4 < b.length;) {
+      if (b[i] !== 0xff) break;
+      const marker = b[i + 1], len = (b[i + 2] << 8) | b[i + 3];
+      if (marker === 0xe0 && String.fromCharCode(b[i + 4], b[i + 5], b[i + 6], b[i + 7]) === "JFIF") {
+        const unit = b[i + 11], x = (b[i + 12] << 8) | b[i + 13];
+        const dpi = unit === 1 ? x : unit === 2 ? Math.round(x * 2.54) : 0;
+        return dpi >= 50 && dpi <= 2400 ? dpi : null;
+      }
+      if (marker === 0xda) break;
+      i += 2 + len;
+    }
+  }
+  return null;
 }
 
 /** Decode an image file in the browser into a greyscale master and a thumbnail. */
@@ -196,7 +235,10 @@ function renderLayerList() {
     $(".thumb", li).src = layer.thumb;
     $(".name", li).textContent = layer.name;
     $(".name", li).title = layer.name;
-    $(".dims", li).textContent = `${layer.width}×${layer.height}px`;
+    const dpi = state.options.dpi || 300;
+    const cm = v => (v / dpi * 2.54).toFixed(1);
+    $(".dims", li).textContent = `${layer.width}×${layer.height}px · ${cm(layer.width)}×${cm(layer.height)} cm`;
+    $(".dims", li).title = `${layer.width}×${layer.height} px, printed at ${dpi} dpi = ${cm(layer.width)} × ${cm(layer.height)} cm`;
 
     const sel = $(".ink", li);
     for (const ink of state.inks) {

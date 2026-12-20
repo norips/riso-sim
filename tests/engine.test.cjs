@@ -110,3 +110,28 @@ test("a pre-shrunk master renders like the full-size one", () => {
   for (let i = 0; i < a.data.length; i++) diff = Math.max(diff, Math.abs(a.data[i] - b.data[i]));
   assert.ok(diff <= 2, `max diff ${diff}`);
 });
+
+test("downscaled previews don't exaggerate grain", () => {
+  // 50% tone at full size is binary dots; at 1/6 scale pixels average many
+  // dots, so the visible noise must be much lower than at full size.
+  const m = solid(128, 600, 600);
+  const o = { paper: "#FFFFFF", unevenness: 0, banding: 0, speckle: 0, paper_texture: 0, ink_spread: 0 };
+  const std = img => {
+    // compare in linear light, which is what the eye averages over many dots
+    const lin = c => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+    const v = []; for (let i = 0; i < img.data.length; i += 4) v.push(lin(img.data[i]));
+    const mu = v.reduce((a, b) => a + b, 0) / v.length;
+    return { mu, sd: Math.sqrt(v.reduce((a, b) => a + (b - mu) ** 2, 0) / v.length) };
+  };
+  const full = std(E.render([{ master: m, ink: ink("Black") }], o));
+  const small = std(E.render([{ master: m, ink: ink("Black") }], { ...o, scale: 1 / 6 }));
+  assert.ok(small.sd < full.sd / 4, `preview sd ${small.sd} vs full ${full.sd}`);
+  assert.ok(Math.abs(small.mu - full.mu) < 0.03, `mean ${small.mu} vs ${full.mu}`);
+});
+
+test("dot gain is stronger in the shadows than in the highlights", () => {
+  const o = { ...CLEAN, paper: "#FFFFFF", dot_gain: 0.35 };
+  const cov = v => 255 - px(E.render([{ master: solid(v), ink: ink("Black") }], o))[0];
+  const base = v => 255 - px(E.render([{ master: solid(v), ink: ink("Black") }], { ...o, dot_gain: 0 }))[0];
+  assert.ok(cov(77) - base(77) > cov(178) - base(178)); // 70% gains more than 30%
+});
