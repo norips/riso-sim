@@ -128,7 +128,6 @@ label.inline select { padding: 4px; border: 1px solid var(--line); border-radius
   .row:has(select), .row:has(input[type=number]), .row:has(input[type=color]) { grid-template-columns: 1fr 170px; }
   .drop { padding: 12px; }
 }
-}
 
 .presets { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
 .presets .row { margin: 0 0 4px; }
