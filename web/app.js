@@ -28,7 +28,27 @@ async function init() {
   setupDrop();
   setupPresets();
   setupToolbar();
-  window.addEventListener("resize", debounce(() => state.zoom === "fit" && scheduleRender(0), 300));
+  // re-render only when the stage really changed size (mobile browsers fire
+  // resize when their address bar slides in and out)
+  let stageSize = "";
+  window.addEventListener("resize", debounce(() => {
+    const st = $("#stage"), size = `${st.clientWidth}x${st.clientHeight}`;
+    if (size !== stageSize && state.zoom === "fit") scheduleRender(0);
+    stageSize = size;
+  }, 300));
+  for (const b of document.querySelectorAll("#tabs button")) {
+    b.addEventListener("click", () => {
+      document.body.classList.toggle("tab-right", b.dataset.tab === "right");
+      for (const o of document.querySelectorAll("#tabs button")) {
+        o.classList.toggle("on", o === b);
+        o.setAttribute("aria-selected", o === b);
+      }
+      // if the page was scrolled down, start the new tab at its top, right under the tabs
+      const panel = $(`#${b.dataset.tab}`);
+      const y = panel.getBoundingClientRect().top + window.scrollY - $("#tabs").getBoundingClientRect().bottom;
+      if (window.scrollY > y) window.scrollTo(0, y);
+    });
+  }
 }
 
 function defaults() {
@@ -584,10 +604,22 @@ function physChunk(dpi) {
   return pngChunk("pHYs", body);
 }
 
-/** Insert a pHYs chunk right after IHDR of a browser-made PNG so it opens at print size. */
+/**
+ * Tag a browser-made PNG with the print dpi so it opens at print size. Safari
+ * already writes its own pHYs (72 dpi), and a second one makes the file
+ * invalid, so any existing pHYs is dropped and ours goes right after IHDR.
+ */
 function withDpi(png, dpi) {
-  const at = 8 + 25; // signature + IHDR chunk
-  return new Blob([png.subarray(0, at), physChunk(dpi), png.subarray(at)], { type: "image/png" });
+  const v = new DataView(png.buffer, png.byteOffset, png.byteLength);
+  const parts = [png.subarray(0, 8)];
+  for (let i = 8; i + 12 <= png.length;) {
+    const end = i + 12 + v.getUint32(i);
+    const type = String.fromCharCode(...png.subarray(i + 4, i + 8));
+    if (type !== "pHYs") parts.push(png.subarray(i, end));
+    if (type === "IHDR") parts.push(physChunk(dpi));
+    i = end;
+  }
+  return new Blob(parts, { type: "image/png" });
 }
 
 let CRC_TABLE = null;
