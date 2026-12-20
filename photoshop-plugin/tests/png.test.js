@@ -48,3 +48,21 @@ test("toGrayMaster: RGB uses luminance", () => {
 test("toGrayMaster rejects wrong sizes", () => {
   assert.throws(() => toGrayMaster(new Uint8Array(5), 2, 1, 3));
 });
+
+test("RGBA PNG round-trips through zlib", () => {
+  const { encodePng } = require("../src/png.js");
+  const rgba = new Uint8Array(3 * 2 * 4).map((_, i) => (i * 11) & 0xff);
+  const buf = Buffer.from(encodePng(rgba, 3, 2, 4));
+  const c = chunks(buf);
+  assert.equal(c.IHDR[9], 6);
+  const raw = zlib.inflateSync(c.IDAT);
+  assert.deepEqual([...raw.subarray(1, 13)], [...rgba.subarray(0, 12)]);
+});
+
+test("toBase64 matches Buffer for every padding case", () => {
+  const { toBase64 } = require("../src/png.js");
+  for (const len of [0, 1, 2, 3, 4, 5, 100]) {
+    const b = new Uint8Array(len).map((_, i) => (i * 97 + 3) & 0xff);
+    assert.equal(toBase64(b), Buffer.from(b).toString("base64"));
+  }
+});

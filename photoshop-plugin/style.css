@@ -64,3 +64,15 @@ li.ink .name {
 .status.error {
   color: #ff7b72;
 }
+.preview {
+  display: none;
+  width: 100%;
+  margin: 6px 0;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+input[type="number"] {
+  width: 60px;
+}
+label {
+  margin-right: 6px;
+}

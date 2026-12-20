@@ -1,5 +1,5 @@
 "use strict";
-// Minimal 8-bit greyscale PNG encoder.
+// Minimal 8-bit greyscale / RGBA PNG encoder.
 // UXP has no PNG encoder or zlib, so the image data is wrapped in "stored"
 // (uncompressed) deflate blocks. Files are larger than a compressed PNG but
 // valid everywhere, and Photoshop, RisoSim and riso drivers read them fine.
@@ -36,18 +36,20 @@ function adler32(bytes) {
   return ((b << 16) | a) >>> 0;
 }
 
-// gray: Uint8Array of width*height values, row-major, 0 = black.
+// pixels: Uint8Array, row-major, `channels` values per pixel (1 = grey, 4 = RGBA).
 // dpi: optional resolution written to the pHYs chunk.
-function encodeGrayPng(gray, width, height, dpi) {
-  if (gray.length !== width * height) {
-    throw new Error("expected " + width * height + " pixels, got " + gray.length);
+function encodePng(pixels, width, height, channels, dpi) {
+  if (channels !== 1 && channels !== 4) throw new Error("channels must be 1 or 4");
+  const stride = width * channels;
+  if (pixels.length !== stride * height) {
+    throw new Error("expected " + stride * height + " values, got " + pixels.length);
   }
   // Raw scanlines: filter byte 0 (None) + row.
-  const rowLen = width + 1;
+  const rowLen = stride + 1;
   const raw = new Uint8Array(rowLen * height);
   for (let y = 0; y < height; y++) {
     raw[y * rowLen] = 0;
-    raw.set(gray.subarray(y * width, (y + 1) * width), y * rowLen + 1);
+    raw.set(pixels.subarray(y * stride, (y + 1) * stride), y * rowLen + 1);
   }
 
   // zlib stream of stored blocks (max 65535 bytes each).
@@ -80,7 +82,7 @@ function encodeGrayPng(gray, width, height, dpi) {
   dv.setUint32(0, width);
   dv.setUint32(4, height);
   ihdr[8] = 8; // bit depth
-  ihdr[9] = 0; // colour type: greyscale
+  ihdr[9] = channels === 1 ? 0 : 6; // colour type: greyscale or RGBA
   chunks.push(["IHDR", ihdr]);
   if (dpi && dpi > 0) {
     const ppm = Math.round(dpi / 0.0254);
@@ -110,4 +112,32 @@ function encodeGrayPng(gray, width, height, dpi) {
   return out;
 }
 
-module.exports = { encodeGrayPng, crc32, adler32 };
+function encodeGrayPng(gray, width, height, dpi) {
+  return encodePng(gray, width, height, 1, dpi);
+}
+
+const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+function toBase64(bytes) {
+  let out = "";
+  let i = 0;
+  for (; i + 2 < bytes.length; i += 3) {
+    const n = (bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2];
+    out += B64[n >> 18] + B64[(n >> 12) & 63] + B64[(n >> 6) & 63] + B64[n & 63];
+  }
+  const rest = bytes.length - i;
+  if (rest === 1) {
+    const n = bytes[i] << 16;
+    out += B64[n >> 18] + B64[(n >> 12) & 63] + "==";
+  } else if (rest === 2) {
+    const n = (bytes[i] << 16) | (bytes[i + 1] << 8);
+    out += B64[n >> 18] + B64[(n >> 12) & 63] + B64[(n >> 6) & 63] + "=";
+  }
+  return out;
+}
+
+function pngDataUrl(rgba, width, height) {
+  return "data:image/png;base64," + toBase64(encodePng(rgba, width, height, 4));
+}
+
+module.exports = { encodePng, encodeGrayPng, pngDataUrl, toBase64, crc32, adler32 };

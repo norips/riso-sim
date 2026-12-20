@@ -55,8 +55,8 @@ Add `--open` to open your browser automatically.
 ## Photoshop panel
 
 `photoshop-plugin/` holds a Photoshop (UXP) panel that lets you work on each
-ink as a layer group, with a live overprint preview, and exports the greyscale
-masters for RisoSim. See [photoshop-plugin/README.md](photoshop-plugin/README.md).
+ink as a layer group, with a live overprint preview, simulates the print with
+the same renderer as the static site, and exports the greyscale masters. See [photoshop-plugin/README.md](photoshop-plugin/README.md).
 
 ## How the simulation works
 

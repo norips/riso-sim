@@ -2,15 +2,18 @@
 // Panel UI wiring.
 
 const { app, action } = require("photoshop");
-const { storage } = require("uxp");
+const { storage, shell } = require("uxp");
 const doc = require("./document.js");
 const naming = require("./naming.js");
-const BUNDLED_INKS = require("./inks.js");
+const site = require("./site.js");
+const sim = require("./simulate.js");
+const { encodeGrayPng, pngDataUrl } = require("./png.js");
 
-const SERVER = "http://127.0.0.1:8000";
+const PREVIEW_SIDE = 720;
 const $ = (id) => document.getElementById(id);
 
-let inks = BUNDLED_INKS;
+let inks = [];
+let lastFullRender = null; // {render, dpi}
 
 function status(text, isError) {
   const el = $("status");
@@ -22,7 +25,7 @@ async function run(label, fn) {
   status(label + "…");
   try {
     const result = await fn();
-    status("");
+    if ($("status").textContent === label + "…") status("");
     return result;
   } catch (e) {
     console.error(e);
@@ -34,18 +37,8 @@ async function run(label, fn) {
 }
 
 async function loadInks() {
-  try {
-    const ctrl = typeof AbortController === "function" ? new AbortController() : null;
-    const timer = ctrl ? setTimeout(() => ctrl.abort(), 1500) : null;
-    const res = await fetch(SERVER + "/api/inks", ctrl ? { signal: ctrl.signal } : {});
-    if (timer) clearTimeout(timer);
-    if (res.ok) {
-      const list = await res.json();
-      if (Array.isArray(list) && list.length) inks = list;
-    }
-  } catch (e) {
-    // Server not running: the bundled library is the same list.
-  }
+  const res = await site.loadInks();
+  inks = res.inks;
   const select = $("inkSelect");
   select.innerHTML = "";
   for (const ink of inks) {
@@ -55,16 +48,13 @@ async function loadInks() {
     select.appendChild(opt);
   }
   select.value = "Fluorescent Pink";
+  $("siteState").textContent = res.source === "site" ? "Connected to the RisoSim site." : "Site unreachable: using the bundled copy.";
 }
 
 function chosenInk() {
   const custom = $("customHex").value.trim();
-  if (custom) {
-    const hex = naming.normalizeHex(custom);
-    return { name: "Custom", hex };
-  }
-  const name = $("inkSelect").value;
-  const ink = inks.find((i) => i.name === name);
+  if (custom) return { name: "Custom", hex: naming.normalizeHex(custom) };
+  const ink = inks.find((i) => i.name === $("inkSelect").value);
   if (!ink) throw new Error("Pick an ink first.");
   return ink;
 }
@@ -106,16 +96,48 @@ function updatePaperSwatch() {
   }
 }
 
+function settings() {
+  return {
+    paper: $("paperHex").value,
+    screen: $("screen").value,
+    misregistration: $("misreg").value,
+    seed: $("seed").value,
+  };
+}
+
+async function readMasters() {
+  return doc.modal("Read riso masters", (ctx) => doc.renderMasters(ctx));
+}
+
+async function simulate(full) {
+  const masters = await readMasters();
+  const { engine, source } = await site.loadEngine();
+  const layers = sim.buildLayers(masters, inks);
+  const { width, height, dpi } = masters[0];
+  const scale = full ? 1 : sim.previewScale(width, height, PREVIEW_SIDE);
+  const render = engine.render(layers, sim.renderOptions(settings(), dpi, scale));
+  if (full) {
+    lastFullRender = { render, dpi };
+    await doc.modal("Open RisoSim render", () => doc.openRenderAsDocument(render, "RisoSim render", dpi));
+    status("Opened the full-size render as a new document.");
+  } else {
+    $("preview").src = pngDataUrl(render.data, render.width, render.height);
+    $("preview").style.display = "block";
+    status("Preview rendered with the " + (source === "site" ? "RisoSim site" : "bundled") + " engine.");
+  }
+}
+
 async function exportMasters() {
   const folder = await storage.localFileSystem.getFolder();
   if (!folder) return;
-  const masters = await doc.modal("Export riso masters", (ctx) => doc.renderMasters(ctx));
+  const masters = await readMasters();
   const job = { paper: $("paperHex").value, masters: [] };
   for (let i = 0; i < masters.length; i++) {
     const m = masters[i];
     const fileName = naming.masterFileName(i, m.ink.name);
     const file = await folder.createFile(fileName, { overwrite: true });
-    await file.write(m.png.buffer, { format: storage.formats.binary });
+    const png = encodeGrayPng(m.gray, m.width, m.height, m.dpi);
+    await file.write(png.buffer, { format: storage.formats.binary });
     job.masters.push({ file: fileName, ink: m.ink.name, hex: m.ink.hex, width: m.width, height: m.height });
   }
   const jobFile = await folder.createFile("job.json", { overwrite: true });
@@ -123,7 +145,15 @@ async function exportMasters() {
   status("Exported " + masters.length + " masters to " + folder.nativePath);
 }
 
+async function saveSite() {
+  site.setSite($("siteUrl").value);
+  $("siteUrl").value = site.getSite();
+  await site.loadEngine(true);
+  await loadInks();
+}
+
 function init() {
+  $("siteUrl").value = site.getSite();
   $("paperHex").addEventListener("input", updatePaperSwatch);
   updatePaperSwatch();
   $("setPaper").addEventListener("click", () =>
@@ -139,7 +169,15 @@ function init() {
   $("showColours").addEventListener("change", (e) =>
     run("Updating preview", () => doc.modal("Toggle ink colours", () => doc.setInkColoursVisible(e.target.checked)))
   );
+  $("simulate").addEventListener("click", () => run("Rendering preview", () => simulate(false)));
+  $("newPull").addEventListener("click", () => {
+    $("seed").value = String(1 + Math.floor(Math.random() * 1e6));
+    run("Rendering preview", () => simulate(false));
+  });
+  $("openFull").addEventListener("click", () => run("Rendering full size", () => simulate(true)));
   $("exportMasters").addEventListener("click", () => run("Exporting masters", exportMasters));
+  $("saveSite").addEventListener("click", () => run("Connecting to the site", saveSite));
+  $("openSite").addEventListener("click", () => shell.openExternal(site.getSite()));
 
   // Keep the list in sync when the user switches documents or edits layers.
   let pending = null;
@@ -149,7 +187,7 @@ function init() {
   };
   action.addNotificationListener(["select", "open", "close", "make", "delete", "set", "move"], later);
 
-  loadInks();
+  loadInks().catch((e) => status("Could not load the ink list: " + e.message, true));
   refreshList();
 }
 

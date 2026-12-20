@@ -6,7 +6,6 @@
 const { app, core, action, constants, imaging } = require("photoshop");
 const naming = require("./naming.js");
 const { toGrayMaster } = require("./pixels.js");
-const { encodeGrayPng } = require("./png.js");
 
 function activeDocument() {
   const doc = app.activeDocument;
@@ -235,7 +234,7 @@ function snapshotVisibility(doc) {
   };
 }
 
-// Reads every ink, in print order, as {ink, png, width, height}.
+// Reads every ink, in print order, as {ink, gray, width, height, dpi}.
 async function renderMasters(ctx) {
   const doc = activeDocument();
   const inks = listInks(doc);
@@ -247,7 +246,7 @@ async function renderMasters(ctx) {
   try {
     for (const ink of inks) {
       const m = await readMaster(doc, ink.id);
-      out.push({ ink, width: m.width, height: m.height, png: encodeGrayPng(m.gray, m.width, m.height, doc.resolution) });
+      out.push({ ink, gray: m.gray, width: m.width, height: m.height, dpi: doc.resolution });
     }
   } finally {
     restore();
@@ -256,7 +255,35 @@ async function renderMasters(ctx) {
   return out;
 }
 
+// Opens a RisoSim render ({width, height, data: RGBA}) as a new document.
+async function openRenderAsDocument(render, name, dpi) {
+  const newDoc = await app.createDocument({
+    name,
+    width: render.width,
+    height: render.height,
+    resolution: dpi || 300,
+    mode: "RGBColorMode",
+    fill: "transparent",
+  });
+  const layer = newDoc.layers[0];
+  const imageData = await imaging.createImageDataFromBuffer(render.data, {
+    width: render.width,
+    height: render.height,
+    components: 4,
+    colorSpace: "RGB",
+    colorProfile: "sRGB IEC61966-2.1",
+  });
+  try {
+    await imaging.putPixels({ documentID: newDoc.id, layerID: layer.id, imageData, replace: true });
+  } finally {
+    imageData.dispose();
+  }
+  layer.name = "RisoSim render";
+  return newDoc;
+}
+
 module.exports = {
+  openRenderAsDocument,
   activeDocument,
   modal,
   listInks,

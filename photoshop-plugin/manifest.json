@@ -12,17 +12,38 @@
     {
       "type": "panel",
       "id": "risosimPanel",
-      "label": { "default": "RisoSim" },
-      "minimumSize": { "width": 230, "height": 300 },
-      "maximumSize": { "width": 2000, "height": 2000 },
-      "preferredDockedSize": { "width": 260, "height": 520 },
-      "preferredFloatingSize": { "width": 300, "height": 560 }
+      "label": {
+        "default": "RisoSim"
+      },
+      "minimumSize": {
+        "width": 230,
+        "height": 300
+      },
+      "maximumSize": {
+        "width": 2000,
+        "height": 2000
+      },
+      "preferredDockedSize": {
+        "width": 260,
+        "height": 520
+      },
+      "preferredFloatingSize": {
+        "width": 300,
+        "height": 560
+      }
     }
   ],
   "requiredPermissions": {
     "localFileSystem": "request",
     "network": {
-      "domains": ["http://127.0.0.1:8000", "http://localhost:8000"]
+      "domains": "all"
+    },
+    "allowCodeGenerationFromStrings": true,
+    "launchProcess": {
+      "schemes": [
+        "https"
+      ],
+      "extensions": []
     }
   }
 }

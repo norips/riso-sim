@@ -5,10 +5,16 @@ layers. Each riso ink is a layer group: you paint inside it in greyscale
 (black = full ink) with as many layers, masks and adjustments as you like,
 and Photoshop shows the inks overprinting in colour while you work.
 
-Status: **step 1 test build**. It can set the paper colour, add inks, select
-an ink to draw on, toggle the ink colours, and export one greyscale master per
-drum. Spot-channel export and the RisoSim render come in the next steps (see
-the plan).
+Status: **test build**. It can set the paper colour, add inks, select an ink
+to draw on, toggle the ink colours, simulate the print with RisoSim inside the
+panel (or open it full size as a document), and export one greyscale master
+per drum. Spot-channel export comes next.
+
+No server is needed. The panel loads RisoSim's renderer (`engine.js`) and ink
+list (`inks.json`) from the RisoSim static site, by default
+`https://norips.github.io/riso-sim/` (change it under "RisoSim site" in the
+panel). If the site can't be reached it uses the copies in `vendor/`, so it
+also works offline.
 
 ## Load it in Photoshop
 
@@ -48,15 +54,27 @@ RISO · Fluorescent Pink #FF48B0   group, blend mode Multiply
 `job.json` with the ink names and colours. Drop the PNGs into RisoSim in the
 same order.
 
+## Simulate
+
+**Preview** reads every ink as a master and renders it with RisoSim at panel
+size, using the paper colour, screen and misregistration you set. **New pull**
+renders again with new random misregistration and grain. **Open full size as
+document** renders at the document's size into a new Photoshop document.
+
 ## Development
 
 Plain JavaScript, no build step. Pure logic (naming, PNG encoding, pixel
-conversion, ink library sync with `src/risosim/inks.py`) is tested with node:
+conversion, rendering through `engine.js`) is tested with node. `vendor/`
+holds copies of the site's `engine.js` and `inks.json`; after changing those,
+run `npm run sync` (a test fails if they drift):
 
 ```sh
 cd photoshop-plugin
 npm test
+npm run sync   # refresh vendor/ from the site files
 ```
 
-The Photoshop side (`src/document.js`, `src/panel.js`) can only be tested in
-Photoshop.
+The Photoshop side (`src/document.js`, `src/panel.js`, `src/site.js`) can
+only be tested in Photoshop. The manifest asks for network access (to reach
+the site), `allowCodeGenerationFromStrings` (to run the site's `engine.js`)
+and `launchProcess` for https (the "Open" site button).
