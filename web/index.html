@@ -42,7 +42,7 @@
           <button id="zoom-fit" class="on" type="button">Fit</button>
           <button id="zoom-100" type="button">100%</button>
         </div>
-        <label class="inline" title="Longest side of the preview. Smaller is faster; 100% view and the PNG export always use full resolution."><span class="wide">Preview</span>
+        <label class="inline" title="Longest side of the preview. Smaller is faster; 100% view and the PNG export always use full resolution.">Preview
           <select id="preview-size">
             <option value="800">Fast · 800 px</option>
             <option value="1200" selected>Balanced · 1200 px</option>
@@ -52,18 +52,13 @@
         <span id="status" aria-live="polite"></span>
         <div class="spacer"></div>
         <button id="reseed" type="button" title="New random variation of grain, banding and misregistration">New pull</button>
-        <button id="download" class="primary" type="button" disabled>Download <span class="wide">full-size </span>PNG</button>
+        <button id="download" class="primary" type="button" disabled>Download full-size PNG</button>
       </div>
       <div id="stage" class="fit">
         <div id="empty">Add one or more masters to see the print.</div>
         <canvas id="preview" aria-label="Simulated riso print" hidden></canvas>
       </div>
     </section>
-
-    <nav id="tabs" role="tablist" aria-label="Controls">
-      <button type="button" role="tab" data-tab="left" aria-selected="true" class="on">Masters</button>
-      <button type="button" role="tab" data-tab="right" aria-selected="false">Paper &amp; press</button>
-    </nav>
 
     <aside class="panel" id="right">
       <section>
