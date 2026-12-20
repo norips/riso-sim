@@ -27,6 +27,7 @@ async function init() {
   setupOptions();
   setupDrop();
   setupPresets();
+  setupSeparation();
   setupToolbar();
   // re-render only when the stage really changed size (mobile browsers fire
   // resize when their address bar slides in and out)
@@ -206,28 +207,62 @@ function setupPresets() {
   const sel = $("#preset");
   for (const p of RisoPresets) sel.add(new Option(p.name, p.id));
   const pair = $("#pair");
+  let chosen = [];
+  const renderInks = () => {
+    const box = $("#preset-inks");
+    box.innerHTML = "";
+    chosen.forEach((name, i) => {
+      const row = document.createElement("div");
+      row.className = "ink-row";
+      const num = document.createElement("span");
+      num.className = "n";
+      num.textContent = i + 1;
+      const sw = document.createElement("span");
+      sw.className = "swatch";
+      sw.style.background = inkHex(name);
+      const s2 = document.createElement("select");
+      s2.setAttribute("aria-label", `Chart ink ${i + 1}`);
+      for (const ink of state.inks) s2.add(new Option(ink.name + (ink.fluorescent ? " ✦" : ""), ink.name));
+      s2.value = name;
+      s2.addEventListener("change", () => {
+        chosen[i] = s2.value;
+        const match = [...pair.options].find(o => o.value === chosen.join("|"));
+        if (match) pair.value = match.value;
+        else {
+          if (![...pair.options].some(o => o.value === "")) pair.add(new Option("Custom", ""));
+          pair.value = "";
+        }
+        renderInks();
+      });
+      row.append(num, sw, s2);
+      box.append(row);
+    });
+  };
   const describe = () => {
     const p = RisoPresets.find(x => x.id === sel.value);
-    $("#pair-row").hidden = !p?.pairs;
-    if (p?.pairs && pair.dataset.preset !== p.id) {
+    if (!p) return;
+    $("#pair-row").hidden = !p.pairs;
+    if (p.pairs) {
       pair.innerHTML = "";
-      // the chart's own suggested inks come first, then the classic pairs
+      // the chart's own suggested inks come first, then the classic sets
       const list = [p.inks, ...p.pairs.filter(x => x.join() !== p.inks.join())];
       list.forEach(inks => pair.add(new Option(inks.join(" + "), inks.join("|"))));
-      pair.dataset.preset = p.id;
     }
-    $("#preset-desc").textContent = p ? `${p.description}${p.pairs ? "" : ` Inks: ${p.inks.join(", ")}.`}` : "";
+    chosen = p.inks.slice();
+    renderInks();
+    $("#preset-desc").textContent = p.description;
   };
+  pair.addEventListener("change", () => { if (pair.value) { chosen = pair.value.split("|"); renderInks(); } });
   sel.addEventListener("change", describe);
   describe();
-  $("#preset-load").addEventListener("click", () => loadPreset(sel.value, $("#pair-row").hidden ? null : pair.value.split("|")));
+  $("#preset-load").addEventListener("click", () => loadPreset(sel.value, chosen.slice()));
 }
 
 /** Replace the current masters with a built-in test chart. */
-function loadPreset(id, inkPair = null) {
+function loadPreset(id, inkList = null) {
   const p = RisoPresets.find(x => x.id === id);
   if (!p) return;
-  const inks = inkPair || p.inks;
+  const inks = inkList || p.inks;
   for (const l of state.layers) worker.postMessage({ type: "remove", id: l.master_id });
   state.layers = [];
   $("#dpi").value = 300; // charts are drawn at 300 dpi
@@ -235,6 +270,187 @@ function loadPreset(id, inkPair = null) {
   p.masters().forEach(([name, master], i) => addMaster(master, masterThumb(master), `${p.name}: ${name}`, inks[i]));
   renderLayerList();
   scheduleRender(0);
+}
+
+// --------------------------------------------------------- colour separation
+
+// Ready-made ink sets for the separation, most important ink first: with
+// fewer channels the first inks are used, with more the rest are picked
+// automatically to suit the image.
+const SEP_STYLES = [
+  { id: "auto", name: "Auto (best for the image)", inks: [] },
+  { id: "classic", name: "Classic (blue, pink, yellow, black)", inks: ["Blue", "Fluorescent Pink", "Yellow", "Black"] },
+  { id: "pop", name: "Fluo pop", inks: ["Fluorescent Pink", "Aqua", "Fluorescent Yellow", "Medium Blue"] },
+  { id: "vintage", name: "Vintage", inks: ["Teal", "Bright Red", "Sunflower", "Midnight"] },
+  { id: "duo", name: "Duotone blue + pink", inks: ["Medium Blue", "Fluorescent Pink"] },
+  { id: "blackred", name: "Black + red", inks: ["Black", "Bright Red"] },
+  { id: "sunset", name: "Sunset", inks: ["Purple", "Fluorescent Orange", "Yellow"] },
+  { id: "ocean", name: "Ocean", inks: ["Medium Blue", "Aqua", "Mint"] },
+  { id: "forest", name: "Forest", inks: ["Hunter Green", "Kelly Green", "Light Lime"] },
+  { id: "mono", name: "Monochrome black", inks: ["Black"] },
+  { id: "custom", name: "Custom: pick each ink", inks: [] },
+];
+// Looks: how the image is turned into masters, with the inks, channel count
+// and press settings that suit them. `look` goes to RisoSeparate.separateLook.
+const SEP_LOOKS = [
+  { id: "photo", name: "Photo (natural)", inkSet: "auto", count: 3, look: {},
+    press: {}, about: "Faithful separation of the photo." },
+  { id: "pop", name: "Pop art", inkSet: "classic", count: 3,
+    look: { colors: 5, smooth: 0.004, saturation: 1.4, contrast: 0.35 },
+    press: { screen: "dots", lpi: 28 }, about: "Five flat colour areas, punchy colours and bold halftone dots (28 lpi)." },
+  { id: "poster", name: "Screen print poster", inkSet: "auto", count: 3,
+    look: { colors: 6, smooth: 0.003, contrast: 0.2, levels: 4 },
+    press: {}, about: "Flat shapes, each ink snapped to 4 flat tones: hard edges, no gradients." },
+  { id: "duotone", name: "Graphic duotone", inkSet: "duo", count: 2,
+    look: { contrast: 0.5, ramp: [0.35, 1] },
+    press: {}, about: "High contrast, two inks following the image's light and dark: the bright ink fills the light tones, the dark ink the shadows." },
+  { id: "vintage", name: "Vintage grain", inkSet: "auto", count: 3,
+    look: { saturation: 0.75, contrast: -0.25 },
+    press: { grain_size: 0.8, misregistration: 3, unevenness: 0.08, paper: "#F3EBD6" },
+    about: "Muted inks, softer contrast, coarse grain, a little misregistration, on cream paper." },
+  { id: "lineart", name: "Line art + flat colour", inkSet: "classic", count: 3,
+    look: { colors: 5, smooth: 0.004, saturation: 1.2, outline: true, lineWidth: 0.004 },
+    press: {}, about: "Flat colour fills with a black outline around every shape; the last ink prints the outline." },
+];
+// press settings a look may change; the rest of a look's press stays at the defaults
+const LOOK_PRESS_KEYS = ["screen", "lpi", "grain_size", "misregistration", "unevenness", "paper"];
+const sep = { image: null, name: "", dpi: null, inks: [], worker: null, seq: 0 };
+
+function currentLook() { return SEP_LOOKS.find(x => x.id === $("#sep-look").value) || SEP_LOOKS[0]; }
+
+function setupSeparation() {
+  const lookSel = $("#sep-look"), style = $("#sep-style"), count = $("#sep-count");
+  for (const lk of SEP_LOOKS) lookSel.add(new Option(lk.name, lk.id));
+  for (const st of SEP_STYLES) style.add(new Option(st.name, st.id));
+  const applyStyle = () => {
+    const st = SEP_STYLES.find(x => x.id === style.value), n = Number(count.value);
+    const outline = !!currentLook().look.outline;
+    const fills = outline ? n - 1 : n;
+    if (st.id !== "custom") sep.inks = Array.from({ length: fills }, (_, i) => st.inks[i] || "");
+    else sep.inks = Array.from({ length: fills }, (_, i) => sep.inks[i] || "");
+    if (outline) sep.inks.push("Black");
+    renderSepInks();
+  };
+  const applyLook = () => {
+    const lk = currentLook();
+    count.value = lk.count;
+    style.value = lk.inkSet;
+    // the look's press settings, everything else it could change back to the defaults
+    const d = defaults();
+    for (const k of LOOK_PRESS_KEYS) {
+      const v = k in lk.press ? lk.press[k] : d[k];
+      const el = $(`#${k}`);
+      if (el) el.value = typeof v === "string" ? v.toLowerCase() : v;
+    }
+    readOptions();
+    applyStyle();
+    if (state.layers.length) scheduleRender();
+  };
+  lookSel.addEventListener("change", applyLook);
+  style.addEventListener("change", applyStyle);
+  count.addEventListener("change", applyStyle);
+  applyStyle();
+
+  $("#sep-file").addEventListener("change", async e => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    try {
+      const bmp = await createImageBitmap(f);
+      const c = document.createElement("canvas");
+      c.width = bmp.width;
+      c.height = bmp.height;
+      const ctx = c.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(bmp, 0, 0);
+      sep.image = { width: bmp.width, height: bmp.height, data: ctx.getImageData(0, 0, bmp.width, bmp.height).data };
+      const t = document.createElement("canvas"), k = Math.min(1, 80 / Math.max(bmp.width, bmp.height));
+      t.width = Math.max(1, Math.round(bmp.width * k));
+      t.height = Math.max(1, Math.round(bmp.height * k));
+      t.getContext("2d").drawImage(bmp, 0, 0, t.width, t.height);
+      bmp.close();
+      $("#sep-thumb").src = t.toDataURL();
+      $("#sep-thumb").hidden = false;
+      sep.name = f.name.replace(/\.[^.]+$/, "");
+      sep.dpi = readDpi(new Uint8Array(await f.slice(0, 65536).arrayBuffer()));
+      $("#sep-name").textContent = `${f.name} · ${sep.image.width}×${sep.image.height}px`;
+      $("#sep-run").disabled = false;
+    } catch (err) {
+      setStatus(`${f.name}: this browser can't read that file. Try PNG or JPEG.`, true);
+    }
+  });
+  $("#sep-run").addEventListener("click", runSeparation);
+}
+
+function renderSepInks() {
+  const box = $("#sep-inks");
+  box.innerHTML = "";
+  sep.inks.forEach((name, i) => {
+    const row = document.createElement("div");
+    row.className = "ink-row";
+    const num = document.createElement("span");
+    num.className = "n";
+    num.textContent = i + 1;
+    const sw = document.createElement("span");
+    sw.className = "swatch";
+    sw.style.background = name ? inkHex(name) : "conic-gradient(#ffe800, #ff48b0, #0078bf, #00a95c, #ffe800)";
+    const sel = document.createElement("select");
+    sel.setAttribute("aria-label", `Ink ${i + 1}`);
+    sel.add(new Option("Auto (best for the image)", ""));
+    for (const ink of state.inks) if (ink.name !== "White") sel.add(new Option(ink.name + (ink.fluorescent ? " ✦" : ""), ink.name));
+    sel.value = name;
+    sel.addEventListener("change", () => {
+      sep.inks[i] = sel.value;
+      $("#sep-style").value = "custom";
+      renderSepInks();
+    });
+    row.append(num, sw, sel);
+    box.append(row);
+  });
+  const auto = sep.inks.filter(x => !x).length;
+  $("#sep-desc").textContent = currentLook().about + " " + (auto
+    ? `${auto === sep.inks.length ? "All inks" : `${auto} ink${auto > 1 ? "s" : ""}`} will be chosen from the catalogue to match the image. `
+    : "") + "Inks print lightest first; you can change inks and order afterwards.";
+}
+
+function runSeparation() {
+  if (!sep.image) return;
+  const btn = $("#sep-run");
+  btn.disabled = true;
+  if (!sep.worker) {
+    sep.worker = new Worker("worker.js");
+  }
+  const seq = ++sep.seq;
+  const byName = n => state.inks.find(i => i.name === n);
+  const lk = currentLook();
+  const outlineInk = lk.look.outline ? byName(sep.inks[sep.inks.length - 1] || "Black") : null;
+  const fills = lk.look.outline ? sep.inks.slice(0, -1) : sep.inks;
+  const fixed = fills.filter(Boolean).map(byName);
+  const candidates = state.inks.filter(i => i.name !== "White" && i.name !== outlineInk?.name);
+  setStatus(fixed.length < fills.length ? "Choosing inks…" : "Separating…");
+  sep.worker.onmessage = e => {
+    const msg = e.data;
+    if (msg.seq !== seq) return;
+    if (msg.type === "progress") {
+      setStatus(`${msg.stage === "pick" ? "Choosing inks" : "Separating"}… ${Math.round(msg.value * 100)}%`);
+      return;
+    }
+    btn.disabled = false;
+    if (msg.type === "error") { setStatus(msg.message, true); return; }
+    for (const l of state.layers) worker.postMessage({ type: "remove", id: l.master_id });
+    state.layers = [];
+    if (sep.dpi) $("#dpi").value = sep.dpi;
+    readOptions();
+    msg.masters.forEach((m, i) => addMaster(m, masterThumb(m), `${sep.name}: ${msg.inks[i].name}`, msg.inks[i].name));
+    renderLayerList();
+    scheduleRender(0);
+    setStatus(`Separated into ${msg.inks.map(i => i.name).join(", ")}`);
+  };
+  // the image is copied, not transferred, so it can be separated again with other inks
+  sep.worker.postMessage({
+    type: "separate", seq, image: sep.image, inks: fixed, candidates, count: fills.length,
+    look: { ...lk.look, outline: outlineInk },
+    options: { paper: state.options.paper, dot_gain: state.options.dot_gain, scatter: state.options.scatter },
+  });
 }
 
 /** Resolution stored in a PNG (pHYs) or JPEG (JFIF) header, or null. */

@@ -627,7 +627,11 @@
     return { width, height, data: out };
   }
 
-  const api = { render, rgbaToMaster, resizeMaster, hexToRgb, DEFAULT_OPTIONS, DEFAULT_ANGLES };
+  const api = {
+    render, rgbaToMaster, resizeMaster, hexToRgb, DEFAULT_OPTIONS, DEFAULT_ANGLES,
+    // building blocks shared with the colour separation (separate.js)
+    toneLut, hexToLinear, srgbToLinear, linearToByte,
+  };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.RisoEngine = api;
 })(typeof self !== "undefined" ? self : this);

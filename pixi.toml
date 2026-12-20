@@ -10,4 +10,4 @@ nodejs = ">=20"
 
 [tasks]
 start = { cmd = "node scripts/serve.cjs", description = "Serve the static site locally (default http://127.0.0.1:8000); add --host/--port/--open" }
-test = { cmd = "node --test tests/engine.test.cjs", description = "Run the renderer tests" }
+test = { cmd = "node --test tests/engine.test.cjs tests/separate.test.cjs", description = "Run the renderer and separation tests" }

@@ -128,10 +128,20 @@ label.inline select { padding: 4px; border: 1px solid var(--line); border-radius
   .row:has(select), .row:has(input[type=number]), .row:has(input[type=color]) { grid-template-columns: 1fr 170px; }
   .drop { padding: 12px; }
 }
-}
 
 .presets { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
 .presets .row { margin: 0 0 4px; }
 .presets p.hint { font-size: 12px; margin: 4px 0 8px; color: var(--muted); }
 #download-masters { width: 100%; margin-top: 10px; }
+.presets h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; margin: 2px 0 8px; }
+#separate .pick { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 8px; margin-bottom: 4px;
+  border: 1px dashed var(--line); border-radius: 8px; cursor: pointer; font-size: 13px; }
+#separate .pick img { width: 40px; height: 40px; object-fit: cover; border-radius: 4px; }
+#separate .pick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#preset-inks { display: flex; flex-direction: column; gap: 4px; margin: 4px 0; }
+#preset-inks .ink-row { margin: 0; }
+#preset-inks .ink-row span.n { width: 14px; font-size: 12px; font-weight: 700; color: var(--muted); }
+#sep-inks { display: flex; flex-direction: column; gap: 4px; margin: 4px 0; }
+#sep-inks .ink-row { margin: 0; }
+#sep-inks .ink-row span.n { width: 14px; font-size: 12px; font-weight: 700; color: var(--muted); }
 [hidden] { display: none !important; }

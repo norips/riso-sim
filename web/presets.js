@@ -48,6 +48,10 @@
       name: "Colour mixer: 3 inks",
       description: "10 × 10 grid. Ink 1 steps across the columns, ink 2 fades down the rows and ink 3 builds up the rows, so every cell is a different three-ink mix.",
       inks: ["Blue", "Yellow", "Fluorescent Pink"],
+      pairs: [
+        ["Medium Blue", "Yellow", "Fluorescent Pink"], ["Aqua", "Fluorescent Yellow", "Fluorescent Pink"],
+        ["Blue", "Yellow", "Bright Red"], ["Teal", "Sunflower", "Bright Red"], ["Blue", "Fluorescent Orange", "Yellow"],
+      ],
       masters: () => [
         ["Columns 100→10%", sheet(G.w, G.h, ctx => {
           STEPS.forEach((p, i) => {
