@@ -72,6 +72,12 @@ photo to within about 5 RGB levels on flat tints, with similar grain strength.
 Grain, paper texture and speckle are drawn at their physical size from
 **Master DPI**, which is read from PNG/JPEG files when they record it.
 
+## Photoshop panel
+
+`photoshop-plugin/` holds a Photoshop (UXP) panel that lets you work on each
+ink as a layer group, with a live overprint preview, simulates the print with
+the same renderer as the static site, and exports the greyscale masters. See [photoshop-plugin/README.md](photoshop-plugin/README.md).
+
 ## How the simulation works
 
 The renderer is `web/engine.js` (no dependencies; it also runs in Node for the

@@ -30,3 +30,16 @@ jobs:
           done
           echo "server did not start" >&2
           exit 1
+
+  photoshop-plugin:
+    name: photoshop plugin (node tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: photoshop-plugin
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: npm test

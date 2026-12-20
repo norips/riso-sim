@@ -1,0 +1,78 @@
+body {
+  color: var(--uxp-host-text-color, #ddd);
+  font-size: var(--uxp-host-font-size, 12px);
+  padding: 8px;
+}
+h2 {
+  font-size: 12px;
+  font-weight: bold;
+  margin: 0 0 6px 0;
+}
+section {
+  margin-bottom: 14px;
+}
+.row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  margin-top: 4px;
+}
+.row > * {
+  margin-right: 6px;
+}
+.spread {
+  justify-content: space-between;
+}
+select,
+input[type="text"] {
+  width: 100%;
+}
+.row input[type="text"] {
+  flex: 1;
+}
+.swatch {
+  width: 16px;
+  height: 16px;
+  border: 1px solid #888;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+ol {
+  margin: 0;
+  padding: 0;
+}
+li.ink {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 4px;
+  margin-bottom: 2px;
+  border-radius: 3px;
+  background-color: rgba(255, 255, 255, 0.05);
+}
+li.ink .name {
+  flex: 1;
+  margin-left: 6px;
+}
+.hint {
+  color: var(--uxp-host-text-color-secondary, #999);
+  font-size: 11px;
+}
+.status {
+  font-size: 11px;
+}
+.status.error {
+  color: #ff7b72;
+}
+.preview {
+  display: none;
+  width: 100%;
+  margin: 6px 0;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+input[type="number"] {
+  width: 60px;
+}
+label {
+  margin-right: 6px;
+}

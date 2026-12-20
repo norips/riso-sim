@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <section>
+      <h2>Paper</h2>
+      <div class="row">
+        <input id="paperHex" type="text" value="#EEEBDF" />
+        <span id="paperSwatch" class="swatch"></span>
+        <sp-button id="setPaper" variant="secondary">Set paper</sp-button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Add ink</h2>
+      <select id="inkSelect"></select>
+      <div class="row">
+        <input id="customHex" type="text" placeholder="or custom #hex" />
+        <sp-button id="addInk" variant="cta">Add ink</sp-button>
+      </div>
+    </section>
+
+    <section>
+      <div class="row spread">
+        <h2>Inks (print order)</h2>
+        <sp-action-button id="refresh" quiet>Refresh</sp-action-button>
+      </div>
+      <ol id="inkList"></ol>
+      <p id="empty" class="hint">No inks yet. Add one, then paint in greyscale: black = full ink.</p>
+      <label class="row"><input id="showColours" type="checkbox" checked /> Show ink colours</label>
+    </section>
+
+    <section>
+      <h2>Simulate print</h2>
+      <div class="row">
+        <label>Screen</label>
+        <select id="screen">
+          <option value="grain">Grain</option>
+          <option value="dots">Dots</option>
+          <option value="lines">Lines</option>
+          <option value="none">None</option>
+        </select>
+      </div>
+      <div class="row">
+        <label>Misregistration (px)</label>
+        <input id="misreg" type="number" value="2" min="0" max="40" />
+        <input id="seed" type="hidden" value="1" />
+      </div>
+      <div class="row">
+        <sp-button id="simulate" variant="cta">Preview</sp-button>
+        <sp-button id="newPull" variant="secondary">New pull</sp-button>
+      </div>
+      <img id="preview" class="preview" />
+      <sp-action-button id="openFull">Open full size as document</sp-action-button>
+    </section>
+
+    <section>
+      <sp-button id="exportMasters" variant="secondary">Export masters…</sp-button>
+      <p class="hint">One greyscale PNG per drum, numbered in print order, plus job.json.</p>
+    </section>
+
+    <section>
+      <h2>RisoSim site</h2>
+      <div class="row">
+        <input id="siteUrl" type="text" />
+        <sp-action-button id="saveSite">Save</sp-action-button>
+        <sp-action-button id="openSite">Open</sp-action-button>
+      </div>
+      <p id="siteState" class="hint"></p>
+    </section>
+
+    <p id="status" class="status"></p>
+
+    <script src="index.js"></script>
+  </body>
+</html>
