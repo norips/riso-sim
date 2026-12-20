@@ -1,6 +1,6 @@
 name: Deploy static site
 
-# Publishes src/risosim/static to GitHub Pages. Everything renders in the
+# Publishes web/ to GitHub Pages. Everything renders in the
 # visitor's browser, so no server is needed.
 # One-time setup: Settings > Pages > Build and deployment > Source: GitHub Actions.
 
@@ -29,6 +29,6 @@ jobs:
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: src/risosim/static
+          path: web
       - id: deployment
         uses: actions/deploy-pages@v5

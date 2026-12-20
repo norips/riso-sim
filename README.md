@@ -18,39 +18,30 @@ you what the print will look like.
 
 ## Run it
 
-Rendering happens in the browser (a Web Worker running `static/engine.js`),
-so your masters never leave your computer and the app works as a plain
-static site.
+RisoSim is a static site: everything, including rendering, runs in your
+browser (a Web Worker running `web/engine.js`). Your masters never leave your
+computer, and there is no server-side code.
 
-### As a static site
+### Host it
 
-`src/risosim/static/` is the whole app: host that folder on any static host
-(GitHub Pages, Netlify, S3, an nginx folder…). The included
-`.github/workflows/pages.yml` publishes it to GitHub Pages on every push to
-`main`; enable it once under *Settings > Pages > Source: GitHub Actions*.
+`web/` is the whole app. Put that folder on any static host (GitHub Pages,
+Netlify, S3, an nginx folder…). The included `.github/workflows/pages.yml`
+publishes it to GitHub Pages on every push to `main`; enable it once under
+*Settings > Pages > Source: GitHub Actions*.
 
-### Locally with pixi
+### Run it locally with pixi
 
-RisoSim is managed with [pixi](https://pixi.sh) and supports **Windows (win-64)
-and Linux (linux-64)**.
+The dev tooling is managed with [pixi](https://pixi.sh) for **Windows (win-64)
+and Linux (linux-64)**; it only installs Node.js.
 
 ```sh
 # install pixi once: https://pixi.sh/latest/#installation
-pixi run start     # FastAPI server: the UI plus the render API
-pixi run static    # only the static files, exactly like a static host
+pixi run start                      # http://127.0.0.1:8000
+pixi run start --port 8080 --open   # other port, open the browser
+pixi run test                       # renderer tests
 ```
 
-Then open http://127.0.0.1:8000. Use `pixi run dev` for auto-reload while
-working on the code, and `pixi run test` to run the Python and JavaScript
-tests.
-
-To reach it from other machines on your network:
-
-```sh
-pixi run start --host 0.0.0.0 --port 8080
-```
-
-Add `--open` to open your browser automatically.
+You can also just open `web/` with any static file server.
 
 ## Photoshop panel
 
@@ -60,11 +51,8 @@ the same renderer as the static site, and exports the greyscale masters. See [ph
 
 ## How the simulation works
 
-The same model is implemented twice: `src/risosim/static/engine.js` for the
-browser and `src/risosim/engine.py` for the server API. They give matching
-results (same tone and colour, different random grain); keep them in sync
-when changing the model. The ink list lives in `static/inks.json` and is
-shared by both.
+The renderer is `web/engine.js` (no dependencies; it also runs in Node for the
+tests). The ink catalogue is `web/inks.json`.
 
 Each master is processed in print order:
 
@@ -80,22 +68,6 @@ Each master is processed in print order:
 6. **Compositing in linear light**: each ink multiplies with what is already
    on the paper, then its opacity partly covers it. This is why a light ink
    printed last over a dark one still shows a little.
-
-## Server API
-
-`pixi run start` also exposes a render API, useful for scripts and plugins
-that want to render without a browser. The web UI itself does not use it.
-
-| Method | Path | What it does |
-| --- | --- | --- |
-| `GET` | `/api/inks` | Ink catalogue |
-| `POST` | `/api/masters` | Upload a master (multipart `file`), returns its `id` |
-| `GET` | `/api/masters/{id}/thumb` | Thumbnail of a master |
-| `DELETE` | `/api/masters/{id}` | Forget a master |
-| `POST` | `/api/render` | Render; JSON body with `layers`, `options`, `max_size`, `format` |
-
-Interactive docs are at `/docs` while the server runs. Masters are kept in
-memory only (last 64 uploads) and are lost when the server stops.
 
 Ink colours are the on-screen values RISO publishes; fluorescent inks are
 brighter on paper than any screen can show.

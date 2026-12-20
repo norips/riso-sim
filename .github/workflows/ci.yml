@@ -20,12 +20,12 @@ jobs:
           cache: true
           locked: true
       - run: pixi run test
-      - name: Smoke-test the server
+      - name: Smoke-test the local server
         shell: bash
         run: |
-          pixi run -e prod start &
+          pixi run start &
           for i in $(seq 1 30); do
-            curl -fsS http://127.0.0.1:8000/api/health && exit 0
+            curl -fsS http://127.0.0.1:8000/engine.js -o /dev/null && exit 0
             sleep 1
           done
           echo "server did not start" >&2
